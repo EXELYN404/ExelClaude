@@ -227,7 +227,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             .update({ where: { id: session.id }, data: { status: 'ended', endedAt: new Date() } })
             .catch(() => undefined);
         }
-        await workspace.close?.().catch(() => undefined);
       });
 
     if (process.env.VERCEL) {

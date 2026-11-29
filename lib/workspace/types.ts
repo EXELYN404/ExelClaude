@@ -10,11 +10,12 @@ export interface CommandResult {
   exitCode: number;
 }
 
-export type WorkspaceProvider = 'memory' | 'e2b' | 'github';
+export type WorkspaceProvider = 'memory' | 'github';
 
 /**
- * A project's virtual filesystem. The agent never touches the host disk:
- * every provider is either database-backed or a remote cloud sandbox.
+ * A project's virtual filesystem. The agent never touches the host disk: files
+ * live in the database and are mounted into the user's browser at preview time
+ * (WebContainers), so no server-side sandbox is involved.
  */
 export interface Workspace {
   readonly provider: WorkspaceProvider;
@@ -23,8 +24,4 @@ export interface Workspace {
   write(path: string, content: string): Promise<void>;
   remove(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;
-  runCommand?(command: string): Promise<CommandResult>;
-  startProcess?(command: string): Promise<void>;
-  getPreviewUrl?(): Promise<string | null>;
-  close?(): Promise<void>;
 }

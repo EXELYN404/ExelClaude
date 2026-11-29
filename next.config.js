@@ -15,7 +15,24 @@ const nextConfig = {
     optimizeCss: false,
     scrollRestoration: true,
   },
-  serverExternalPackages: ['e2b', 'octokit', '@octokit/rest', '@prisma/client'],
+  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client'],
+  /**
+   * WebContainers need SharedArrayBuffer, which browsers only expose to
+   * cross-origin isolated documents. Scoped to the workspace routes so the
+   * marketing site, login and API keep their normal (non-isolated) behaviour.
+   */
+  async headers() {
+    const crossOriginIsolation = [
+      { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+      { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+    ];
+
+    return [
+      { source: '/app', headers: crossOriginIsolation },
+      { source: '/:projectId/chat', headers: crossOriginIsolation },
+      { source: '/:projectId/chat/:path*', headers: crossOriginIsolation },
+    ];
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },

@@ -71,12 +71,12 @@ const steps = [
   {
     number: '02',
     title: 'Agent builds in the cloud',
-    description: 'EXELYN reads, writes, deletes, and runs commands inside an isolated E2B sandbox.',
+    description: 'EXELYN reads, writes, and deletes files in your project — then boots them in a browser-native WebContainer.',
   },
   {
     number: '03',
     title: 'Preview and iterate',
-    description: 'The sandbox boots the app and exposes a live preview URL. Keep refining in chat.',
+    description: 'Your project boots in the browser and streams a live preview URL. Keep refining in chat.',
   },
   {
     number: '04',
@@ -288,7 +288,7 @@ function AgentPreview() {
                 <ShieldCheck size={11} /> isolated
               </div>
               <p className="mt-2 text-[10px] leading-4 text-zinc-400">
-                E2B cloud sandbox. No local filesystem, no shared runtime.
+                WebContainer that runs inside your own browser tab.
               </p>
             </div>
           </div>
@@ -532,7 +532,7 @@ export default function LandingPage() {
                 <span className="silver-text block">in one prompt.</span>
               </h1>
               <p className="hero-enter mx-auto mt-6 max-w-2xl text-balance text-[14px] leading-6 text-zinc-400 sm:text-base sm:leading-7" style={{ animationDelay: '160ms' }}>
-                EXELYN AI turns an idea into a working app. The agent writes code in an isolated cloud sandbox, streams every step, gives you a live preview, and pushes the result to your own GitHub repository.
+                EXELYN AI turns an idea into a working app. The agent writes code, streams every step, boots a live preview in your browser, and pushes the result to your own GitHub repository.
               </p>
               <div className="hero-enter mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row" style={{ animationDelay: '240ms' }}>
                 <Link href="/register" className="sheen group flex w-full items-center justify-center gap-2 rounded-full bg-zinc-100 px-6 py-3 text-sm font-semibold text-zinc-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_14px_40px_-16px_rgba(255,255,255,0.55)] transition hover:bg-white sm:w-auto">
@@ -563,7 +563,7 @@ export default function LandingPage() {
             <div className="mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
               <span>Claude</span><span>Codex</span><span>Cursor</span><span>Qwen</span><span>GLM</span>
               <span className="hidden h-3 w-px bg-white/10 sm:block" />
-              <span>GitHub</span><span>Supabase</span><span>Vercel</span><span>E2B</span>
+              <span>GitHub</span><span>Supabase</span><span>Vercel</span><span>WebContainers</span>
             </div>
           </div>
         </section>
@@ -576,7 +576,7 @@ export default function LandingPage() {
                 A complete build loop, not a chat toy.
               </h2>
               <p className="mt-4 text-sm leading-6 text-zinc-400">
-                Every surface is connected: the agent, the sandbox, the preview, your repository, and the services that run it.
+                Every surface is connected: the agent, the workspace, the preview, your repository, and the services that run it.
               </p>
             </div>
 
@@ -584,7 +584,7 @@ export default function LandingPage() {
               <FeatureCard icon={Terminal} title="Agentic code generation" description="A tool-calling agent reads files, writes complete implementations, deletes stale code, and runs commands inside the workspace." className="lg:col-span-4" delay={0}>
                 <TerminalVisual />
               </FeatureCard>
-              <FeatureCard icon={Cloud} title="Live cloud preview" description="The sandbox boots your app on port 3000 and exposes a real preview URL. Start, stop, and inspect it from the workspace." className="lg:col-span-2" delay={80}>
+              <FeatureCard icon={Cloud} title="Live cloud preview" description="WebContainers boot your app inside the browser tab and attach the dev server to the preview panel. Start, stop, and inspect it from the workspace." className="lg:col-span-2" delay={80}>
                 <BrowserVisual />
               </FeatureCard>
               <FeatureCard icon={Github} title="GitHub-native delivery" description="Link an existing repo or create a new one. EXELYN commits and pushes with your own OAuth token." className="lg:col-span-2" delay={0}>
@@ -631,7 +631,7 @@ export default function LandingPage() {
                 {[
                   'Your GitHub provider token is encrypted server-side.',
                   'Server LLM usage is metered per user, per month.',
-                  'Every project runs in its own cloud sandbox.',
+                  'Every project runs in its own browser sandbox.',
                   'No local CLI, no SQLite file, no shared filesystem.',
                 ].map((item) => (
                   <div key={item} className="flex items-start gap-2.5 text-[12px] text-zinc-400">
@@ -647,7 +647,7 @@ export default function LandingPage() {
             <div data-reveal className="reveal grid gap-3 sm:grid-cols-2" style={{ transitionDelay: '100ms' }}>
               {[
                 { icon: Code2, title: 'Files that persist', copy: 'Generated files mirror into Postgres so the next session can pick up where the last one stopped.' },
-                { icon: Globe2, title: 'Preview on demand', copy: 'Start a preview only when you need it. The sandbox URL is stored with the project.' },
+                { icon: Globe2, title: 'Preview on demand', copy: 'Start a preview only when you need it. The container lives in your tab and is torn down on stop.' },
                 { icon: GitBranch, title: 'Repo linking', copy: 'Choose an existing repository, create a fresh one, or connect a branch from the GitHub modal.' },
                 { icon: Rocket, title: 'Deploy-ready output', copy: 'Push a working Next.js project, then connect Vercel and Supabase without leaving the app.' },
               ].map(({ icon: Icon, title, copy }) => (
@@ -743,7 +743,7 @@ export default function LandingPage() {
             <div>
               <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">Stack</p>
               <div className="mt-3 flex flex-col gap-2 text-[11px] text-zinc-400">
-                <span>Supabase</span><span>Vercel</span><span>GitHub</span><span>E2B</span>
+                <span>Supabase</span><span>Vercel</span><span>GitHub</span><span>WebContainers</span>
               </div>
             </div>
           </div>

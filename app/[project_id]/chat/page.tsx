@@ -17,6 +17,7 @@ import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
+import { useWebContainer } from '@/hooks/useWebContainer';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import {
@@ -33,6 +34,11 @@ import {
 
 const ProjectSettings = dynamic(
   () => import('@/components/settings/ProjectSettings').then((m) => m.ProjectSettings),
+  { ssr: false }
+);
+
+const WorkspaceTerminal = dynamic(
+  () => import('@/components/workspace/WorkspaceTerminal').then((m) => m.WorkspaceTerminal),
   { ssr: false }
 );
 
@@ -333,6 +339,36 @@ export default function ChatPage() {
   const deployPollRef = useRef<NodeJS.Timeout | null>(null);
   const [isStartingPreview, setIsStartingPreview] = useState(false);
   const [previewInitializationMessage, setPreviewInitializationMessage] = useState('Starting development server...');
+  const [showTerminal, setShowTerminal] = useState(false);
+  const {
+    status: workspaceStatus,
+    message: workspaceMessage,
+    url: workspaceUrl,
+    error: workspaceError,
+    logs: workspaceLogs,
+    start: startWorkspace,
+    stop: stopWorkspace,
+    syncFiles: syncWorkspaceFiles,
+    writeFile: writeWorkspaceFile,
+    clearLogs: clearWorkspaceLogs,
+  } = useWebContainer(projectId);
+  const workspaceFailedRef = useRef(false);
+
+  useEffect(() => {
+    if (workspaceUrl) setPreviewUrl(workspaceUrl);
+  }, [workspaceUrl]);
+
+  useEffect(() => {
+    workspaceFailedRef.current = workspaceStatus === 'error';
+    if (workspaceMessage) setPreviewInitializationMessage(workspaceMessage);
+    if (workspaceStatus === 'error' && workspaceError) setPreviewError(workspaceError);
+  }, [workspaceStatus, workspaceMessage, workspaceError]);
+
+  useEffect(() => {
+    setPreviewLogs(
+      workspaceLogs.map((line) => line.text.replace(/\s+$/, '')).filter((line) => line.length > 0),
+    );
+  }, [workspaceLogs]);
   const [cliStatuses, setCliStatuses] = useState<Record<string, CliStatusSnapshot>>({});
   const [conversationId, setConversationId] = useState<string>(() => {
     if (typeof window !== 'undefined' && window.crypto?.randomUUID) {
@@ -812,38 +848,19 @@ const persistProjectPreferences = useCallback(
     }
   }, [projectId, startDeploymentPolling]);
 
+  // Boots the browser-native WebContainer: mount files, npm install, then npm run dev.
   const start = useCallback(async () => {
-    const timers: ReturnType<typeof setTimeout>[] = [];
+    setIsStartingPreview(true);
+    setPreviewError(null);
     try {
-      setIsStartingPreview(true);
-      setPreviewInitializationMessage('Starting development server...');
-
-      timers.push(setTimeout(() => setPreviewInitializationMessage('Installing dependencies...'), 1200));
-      timers.push(setTimeout(() => setPreviewInitializationMessage('Building your application...'), 3000));
-
-      const r = await fetch(`${API_BASE}/api/projects/${projectId}/preview/start`, { method: 'POST' });
-      timers.forEach(clearTimeout);
-      if (!r.ok) {
-        console.error('Failed to start preview:', r.statusText);
-        setPreviewInitializationMessage('Failed to start preview');
-        setTimeout(() => setIsStartingPreview(false), 1200);
-        return;
-      }
-      const payload = await r.json();
-      const data = payload?.data ?? payload ?? {};
-
-      setPreviewInitializationMessage('Preview ready!');
-      setPreviewUrl(typeof data.url === 'string' ? data.url : null);
-      setPreviewError(typeof data.lastError === 'string' && data.lastError ? data.lastError : null);
-      setIsStartingPreview(false);
+      await startWorkspace();
       setCurrentRoute('/'); // Reset to root route when starting
     } catch (error) {
-      timers.forEach(clearTimeout);
       console.error('Error starting preview:', error);
-      setPreviewInitializationMessage('An error occurred');
-      setTimeout(() => setIsStartingPreview(false), 1200);
+    } finally {
+      setIsStartingPreview(false);
     }
-  }, [projectId]);
+  }, [startWorkspace]);
 
   // Navigate to specific route in iframe
   const navigateToRoute = (route: string) => {
@@ -876,15 +893,35 @@ const persistProjectPreferences = useCallback(
     }
   }, [previewUrl, currentRoute]);
 
+  // Push the latest database files into the running WebContainer so the dev
+  // server picks up agent edits without a full reboot.
+  const syncProjectIntoWorkspace = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/projects/${projectId}/workspace-files`, {
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const files = payload?.data?.files;
+      if (Array.isArray(files)) {
+        await syncWorkspaceFiles(files);
+      }
+    } catch (error) {
+      console.warn('Failed to sync workspace files:', error);
+    }
+  }, [projectId, syncWorkspaceFiles]);
 
   const stop = useCallback(async () => {
     try {
-      await fetch(`${API_BASE}/api/projects/${projectId}/preview/stop`, { method: 'POST' });
+      await stopWorkspace();
       setPreviewUrl(null);
+      setPreviewError(null);
+      setShowTerminal(false);
+      setCurrentRoute('/');
     } catch (error) {
       console.error('Error stopping preview:', error);
     }
-  }, [projectId]);
+  }, [stopWorkspace]);
 
   const loadSubdirectory = useCallback(async (dir: string): Promise<Entry[]> => {
     try {
@@ -1276,6 +1313,7 @@ const persistProjectPreferences = useCallback(
       }
 
       setContent(contentToSave);
+      void writeWorkspaceFile(selectedFile, contentToSave).catch(() => undefined);
       setSaveFeedback('success');
       tabDraftsRef.current.set(selectedFile, { saved: contentToSave, edited: editedContentRef.current });
 
@@ -2406,37 +2444,20 @@ const persistProjectPreferences = useCallback(
     }
   }, [projectId, isCheckingTypes]);
 
-  // Load preview dev-server logs
+  // Preview logs stream from the WebContainer process output
   const loadPreviewLogs = useCallback(async () => {
-    if (!projectId) return;
     setIsLoadingPreviewLogs(true);
-    try {
-      const response = await fetch(`${API_BASE}/api/projects/${projectId}/preview/logs`, {
-        cache: 'no-store',
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setPreviewLogs(Array.isArray(data?.logs) ? data.logs : []);
-        if (typeof data?.lastError === 'string' && data.lastError) {
-          setPreviewError(data.lastError);
-        }
-      }
-    } catch (error) {
-      console.warn('Failed to fetch preview logs:', error);
-    } finally {
-      setIsLoadingPreviewLogs(false);
-    }
-  }, [projectId]);
+    setPreviewLogs(
+      workspaceLogs.map((line) => line.text.replace(/\s+$/, '')).filter((line) => line.length > 0),
+    );
+    setIsLoadingPreviewLogs(false);
+  }, [workspaceLogs]);
 
-  const handleClearPreviewLogs = useCallback(async () => {
-    try {
-      await fetch(`${API_BASE}/api/projects/${projectId}/preview/logs`, { method: 'DELETE' });
-      setPreviewLogs([]);
-      setPreviewError(null);
-    } catch (error) {
-      console.warn('Failed to clear preview logs:', error);
-    }
-  }, [projectId]);
+  const handleClearPreviewLogs = useCallback(() => {
+    clearWorkspaceLogs();
+    setPreviewLogs([]);
+    setPreviewError(null);
+  }, [clearWorkspaceLogs]);
 
   const runActRef = useRef(runAct);
   runActRef.current = runAct;
@@ -2674,7 +2695,7 @@ const persistProjectPreferences = useCallback(
   
   useEffect(() => {
     if (!hasActiveRequests) {
-      if (!previewUrl && !isStartingPreview) {
+      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current) {
         start();
       } else if (previousActiveState.current) {
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
@@ -2688,7 +2709,7 @@ const persistProjectPreferences = useCallback(
           void reloadCurrentFile();
         }
         if (previewUrl) {
-          refreshPreview();
+          void syncProjectIntoWorkspace().then(() => refreshPreview());
         }
         if (showHistoryPanel) {
           void loadHistory();
@@ -3305,6 +3326,20 @@ const persistProjectPreferences = useCallback(
                     )}
                   </div>
 
+                  {/* Interactive Terminal Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setShowTerminal((prev) => !prev)}
+                    className={`h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
+                      showTerminal
+                        ? 'bg-white/[0.08] text-zinc-100 border border-white/10'
+                        : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
+                    }`}
+                    title="Interactive terminal (runs in your browser)"
+                  >
+                    <Terminal size={15} />
+                  </button>
+
                   {/* Export Project ZIP Button */}
                   <a
                     href={`${API_BASE}/api/projects/${projectId}/export`}
@@ -3592,6 +3627,30 @@ const persistProjectPreferences = useCallback(
                         </div>
                       </div>
                     </div>
+
+                    {/* Interactive Terminal Drawer */}
+                    {showTerminal && (
+                      <div className="flex-shrink-0 h-60 bg-[#070709] border-t border-white/10 flex flex-col">
+                        <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500">
+                          <span className="font-mono flex items-center gap-2">
+                            <Terminal size={11} /> terminal — webcontainer
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-zinc-600">{workspaceStatus}</span>
+                            <button
+                              type="button"
+                              onClick={() => setShowTerminal(false)}
+                              className="text-zinc-500 hover:text-zinc-100"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex-1 min-h-0">
+                          <WorkspaceTerminal active={showTerminal} />
+                        </div>
+                      </div>
+                    )}
 
                     {/* Preview Error Bar with One-Click Fix with AI */}
                     {previewError && (

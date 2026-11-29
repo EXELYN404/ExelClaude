@@ -1,6 +1,6 @@
 # EXELYN AI → Vercel SaaS Migration Plan
 
-Target architecture: **Next.js 15 on Vercel (serverless) + Supabase (Auth + Postgres + Storage) + HTTP-streamed LLM agent + cloud sandbox (E2B) / WebContainers + GitHub (Octokit)**.
+Target architecture: **Next.js 15 on Vercel (serverless) + Supabase (Auth + Postgres + Storage) + HTTP-streamed LLM agent + browser-native WebContainers + GitHub (Octokit)**.
 
 Status legend: `[ ]` planned, `[~]` in progress, `[x]` done.
 
@@ -12,9 +12,9 @@ Status legend: `[ ]` planned, `[~]` in progress, `[x]` done.
 - [x] Step 4 — No `index.js` / `pages/api/ws`; DB-backed SSE; E2B workspace; Octokit sync; Supabase Storage assets.
 - [x] Step 5 — `next build` clean; `.env.example`; `README.md` updated.
 
-`npm run type-check` and `npm run build` both pass. Live preview requires
-`SANDBOX_PROVIDER=e2b` + `E2B_API_KEY`; otherwise projects use the database
-workspace and the preview endpoint reports `unavailable`.
+`npm run type-check` and `npm run build` both pass. Live preview and the
+interactive terminal run in the user's browser through StackBlitz WebContainers
+(`@webcontainer/api`); no sandbox provider or API key is involved.
 
 ---
 
@@ -26,9 +26,9 @@ workspace and the preview endpoint reports `unavailable`.
 | Database | SQLite `data/cc.db` via Prisma | Supabase Postgres via Prisma (`DATABASE_URL` pooled + `DIRECT_URL` direct), RLS on all tables |
 | Agent | `child_process` spawning `claude` / `codex` / `cursor-agent` / `qwen` | HTTP LLM calls via Vercel AI SDK (OpenAI-compatible / Anthropic / OpenRouter), tool-calling loop |
 | API keys | local CLI login | server `LLM_API_KEY` with per-user quota, or BYOK (encrypted per user) |
-| Files | local `data/projects/<id>` on disk | E2B cloud sandbox FS (optional WebContainers on the client) + GitHub repo via Octokit |
+| Files | local `data/projects/<id>` on disk | `project_files` in Postgres + GitHub repo via Octokit |
 | Realtime | custom Node server (`index.js`) + `ws` + `pages/api/ws` | SSE (`/api/chat/[id]/stream`) + DB-backed event log; AI SDK streaming |
-| Preview | local `next dev` child process + port | E2B sandbox public URL (WebContainers for in-browser preview) |
+| Preview | local `next dev` child process + port | WebContainers (`@webcontainer/api`) in the user's browser, no server |
 | Assets | `public/uploads` on disk | Supabase Storage bucket `project-assets` |
 | Deployment | `node index.js` / Electron | `next build` on Vercel, `maxDuration` per route |
 
@@ -166,7 +166,6 @@ See `.env.example`. Required in production:
 - `ENCRYPTION_KEY` (32-byte hex, used for provider tokens + BYOK keys)
 - `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` (optional)
 - `DEFAULT_USER_QUOTA_TOKENS`
-- `E2B_API_KEY` (optional, recommended)
 - `NEXT_PUBLIC_APP_URL`
 - `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` (configured in Supabase dashboard, documented here)
 
@@ -178,4 +177,4 @@ See `.env.example`. Required in production:
 - Every API route resolves the user from the Supabase cookie session and filters by `user_id`.
 - Prisma connects as the Postgres owner and bypasses RLS; RLS is the second layer for direct `supabase-js` access from the browser.
 - `SUPABASE_SERVICE_ROLE_KEY` is only used in server-only modules (`lib/supabase/admin.ts`), never imported into client components.
-- Sandbox commands run inside E2B with no access to Vercel environment variables; GitHub tokens are only passed to Octokit on the server.
+- Project files are mounted into the browser WebContainer at preview time; no project code runs on Vercel and GitHub tokens are only passed to Octokit on the server.

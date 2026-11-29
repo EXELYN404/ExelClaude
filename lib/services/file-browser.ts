@@ -1,5 +1,5 @@
 /**
- * File browser backed by the project workspace (database or cloud sandbox).
+ * File browser backed by the project workspace (database rows in `project_files`).
  */
 
 import { getProjectById } from '@/lib/services/project';
@@ -174,11 +174,8 @@ export async function createProjectDirectory(
   const normalized = normalizeWorkspacePath(dirPath);
   if (!normalized) throw new FileBrowserError('A directory path is required', 400);
 
-  const workspace = await getWorkspace(projectId);
-  if (workspace.runCommand) {
-    const quoted = normalized.replace(/'/g, `'\\''`);
-    await workspace.runCommand(`mkdir -p '${quoted}'`);
-  }
+  // Directories are implicit in the database workspace: they exist as soon as a
+  // file path uses them, and the browser runtime recreates them on mount.
   return { path: normalized };
 }
 

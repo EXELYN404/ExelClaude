@@ -73,7 +73,7 @@ const CLI_OPTIONS: CLIOption[] = [
       description,
       supportsImages,
     })),
-    features: ['Edit/write tools', 'Cloud sandbox execution', 'Open-source models'],
+    features: ['Edit/write tools', 'Browser-native preview', 'Open-source models'],
   },
   {
     id: 'glm',

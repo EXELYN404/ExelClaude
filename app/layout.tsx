@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     default: 'EXELYN AI — Build, preview, and ship in one prompt',
     template: '%s · EXELYN AI',
   },
-  description: 'EXELYN AI is a multi-tenant AI app builder. Describe an app, build it in a cloud sandbox, preview it live, and push it to GitHub.',
+  description: 'EXELYN AI is a multi-tenant AI app builder. Describe an app, build it with an agent, preview it live in your browser, and push it to GitHub.',
   applicationName: 'EXELYN AI',
   icons: {
     icon: [

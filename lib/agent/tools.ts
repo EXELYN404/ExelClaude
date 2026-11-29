@@ -85,20 +85,5 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
     }),
   };
 
-  if (workspace.runCommand) {
-    return {
-      ...tools,
-      run_command: tool({
-        description:
-          'Run a shell command inside the cloud sandbox (working directory is the project root). Use for installing dependencies, running builds, or starting the dev server.',
-        inputSchema: zodSchema(z.object({ command: z.string() })),
-        execute: wrap('run_command', async ({ command }) => {
-          const result = await workspace.runCommand!(command);
-          return JSON.stringify(result, null, 2);
-        }),
-      }),
-    };
-  }
-
   return tools;
 }

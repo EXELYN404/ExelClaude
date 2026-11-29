@@ -4,7 +4,7 @@ import LandingPage from '@/components/landing/LandingPage';
 export const metadata: Metadata = {
   title: 'EXELYN AI — Build, preview, and ship in one prompt',
   description:
-    'EXELYN AI is a multi-tenant AI app builder. Describe an app, let the agent build it in a cloud sandbox, preview it live, and push it to your GitHub repository.',
+    'EXELYN AI is a multi-tenant AI app builder. Describe an app, let the agent build it, preview it live in your browser, and push it to your GitHub repository.',
   alternates: { canonical: '/' },
 };
 

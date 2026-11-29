@@ -16,9 +16,9 @@ one.
 | Database | Supabase Postgres via Prisma (`DATABASE_URL` pooler + `DIRECT_URL` direct) |
 | Agent | Vercel AI SDK tool-calling loop over OpenRouter / Anthropic / OpenAI-compatible HTTP APIs |
 | API keys | Server `LLM_API_KEY` with per-user monthly quota, or per-user BYOK (encrypted) |
-| Files | E2B cloud sandbox filesystem, mirrored to `project_files` in Postgres |
+| Files | `project_files` in Postgres, mounted into the browser workspace at preview time |
 | Realtime | SSE (`GET /api/chat/:id/stream`) tailing a Postgres event log |
-| Preview | E2B sandbox public URL on port 3000 |
+| Preview | StackBlitz WebContainers in the user's browser (`@webcontainer/api`), served into an iframe |
 | GitHub | Octokit with the user's OAuth token; list/link/create repositories, read files, and commit/push after each run |
 | Assets | Supabase Storage bucket `project-assets` |
 
@@ -74,7 +74,6 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
 - `DATABASE_URL`, `DIRECT_URL`
 - `ENCRYPTION_KEY`
 - `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `DEFAULT_USER_QUOTA_TOKENS`
-- `SANDBOX_PROVIDER` (`e2b` or `memory`), `E2B_API_KEY`, `E2B_TEMPLATE`
 - `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (Supabase provider configuration)
 - `NEXT_PUBLIC_APP_URL`

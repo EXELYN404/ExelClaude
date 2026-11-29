@@ -46,7 +46,7 @@ Rules:
 - Keep the app runnable. Prefer plain React + CSS unless the user asks for a specific library.
 - Do not ask clarifying questions. Make sensible decisions and state assumptions in your final summary.
 - When the task is done, call the finish tool with a concise summary of the changes.
-- If the workspace supports run_command, use it to install dependencies and verify the build when useful. Start the dev server on port 3000 with a background process, for example: "nohup npm run dev -- --port 3000 > /tmp/dev.log 2>&1 &".
+- You cannot run shell commands. The project is mounted into the user's browser (WebContainers) and previewed there, so write files that run as-is with no build step of your own.
 - Never expose secrets, tokens, or environment variables in generated client code.`;
 
 function buildUserContent(instruction: string, images: AgentImage[] | undefined) {
