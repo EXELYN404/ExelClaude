@@ -503,6 +503,7 @@ export default function ChatInput({
             <button
               type="button"
               onClick={() => onModeChange?.('act')}
+              aria-pressed={mode === 'act'}
               className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
                 mode === 'act' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
@@ -514,6 +515,7 @@ export default function ChatInput({
             <button
               type="button"
               onClick={() => onModeChange?.('chat')}
+              aria-pressed={mode === 'chat'}
               className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
                 mode === 'chat' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}

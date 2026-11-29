@@ -1,10 +1,13 @@
 "use client";
-import Threads from '@/components/ui/Threads';
+import dynamic from 'next/dynamic';
+
+// Heavy, non-critical widgets are loaded on demand so the first paint stays light.
+const Threads = dynamic(() => import('@/components/ui/Threads'), { ssr: false });
+const GlobalSettings = dynamic(() => import('@/components/settings/GlobalSettings'), { ssr: false });
+const DeleteProjectModal = dynamic(() => import('@/components/modals/DeleteProjectModal'), { ssr: false });
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import DeleteProjectModal from '@/components/modals/DeleteProjectModal';
-import GlobalSettings from '@/components/settings/GlobalSettings';
 import UserMenu from '@/components/auth/UserMenu';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
@@ -566,31 +569,8 @@ export default function HomePage() {
         }
       }
       
-      // Execute initial prompt directly with images
-      if (prompt.trim()) {
-        try {
-          const actResponse = await fetchAPI(`${API_BASE}/api/chat/${createdProjectId}/act`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              instruction: prompt.trim(), // Original prompt without image paths
-              images: imageData,
-              isInitialPrompt: true,
-              cliPreference: selectedAssistant,
-              selectedModel
-            })
-          });
-          
-          if (actResponse.ok) {
-            // Successfully kicked off ACT with image payloads
-          } else {
-            console.error('❌ ACT failed:', await actResponse.text());
-          }
-        } catch (actError) {
-          console.error('❌ ACT API error:', actError);
-        }
-      }
-      
+      // Hand the first message to the chat page instead of running it here:
+      // the chat view opens right away and starts the request itself (chat mode).
       // Navigate to chat page with model and CLI parameters
       uploadedImages.forEach(image => {
         if (image.url) {
@@ -601,6 +581,13 @@ export default function HomePage() {
       setPrompt('');
 
       const params = new URLSearchParams();
+      if (prompt.trim()) {
+        params.set('initial_prompt', prompt.trim());
+        params.set('mode', 'chat');
+      }
+      if (imageData.length > 0) {
+        params.set('initial_images', JSON.stringify(imageData));
+      }
       if (selectedAssistant) params.set('cli', selectedAssistant);
       if (selectedModel) params.set('model', selectedModel);
       router.push(`/${createdProjectId}/chat${params.toString() ? '?' + params.toString() : ''}`);

@@ -13,7 +13,7 @@ interface RouteContext {
   params: Promise<{ project_id: string }>;
 }
 
-const POLL_INTERVAL_MS = 1_000;
+const POLL_INTERVAL_MS = 400;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 
 function sleep(ms: number): Promise<void> {

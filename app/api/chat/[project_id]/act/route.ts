@@ -176,34 +176,36 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       data: serializeMessage(userMessage, { requestId }),
     });
 
-    await upsertUserRequest({
-      id: requestId,
-      projectId: project_id,
-      instruction,
-      cliPreference,
-    });
+    // These writes are independent; run them together so the agent starts
+    // sooner instead of paying one round trip per statement.
+    const [, session] = await Promise.all([
+      upsertUserRequest({
+        id: requestId,
+        projectId: project_id,
+        instruction,
+        cliPreference,
+      }),
+      prisma.session
+        .create({
+          data: {
+            projectId: project_id,
+            sessionType: 'chat',
+            cliType: cliPreference,
+            sessionId: requestId,
+            modelName: selectedModel,
+            status: 'active',
+          },
+        })
+        .catch(() => null),
+      updateProjectActivity(project_id),
+      project.preferredCli !== cliPreference || project.selectedModel !== selectedModel
+        ? updateProject(project_id, { preferredCli: cliPreference, selectedModel }).catch(
+            (error) => console.error('[API] Failed to persist project model settings:', error),
+          )
+        : Promise.resolve(),
+    ]);
+
     await markUserRequestAsProcessing(requestId);
-
-    if (project.preferredCli !== cliPreference || project.selectedModel !== selectedModel) {
-      await updateProject(project_id, { preferredCli: cliPreference, selectedModel }).catch(
-        (error) => console.error('[API] Failed to persist project model settings:', error),
-      );
-    }
-
-    await updateProjectActivity(project_id);
-
-    const session = await prisma.session
-      .create({
-        data: {
-          projectId: project_id,
-          sessionType: 'chat',
-          cliType: cliPreference,
-          sessionId: requestId,
-          modelName: selectedModel,
-          status: 'active',
-        },
-      })
-      .catch(() => null);
 
     const workspace = createWorkspace(project);
 

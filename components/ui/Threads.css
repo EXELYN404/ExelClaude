@@ -11,3 +11,10 @@
   width: 100%;
   height: 100%;
 }
+
+/* Cheap stand-in for the canvas on low-memory devices / reduced motion. */
+.threads-fallback {
+  background:
+    radial-gradient(60% 50% at 50% 45%, rgba(120, 120, 140, 0.16), transparent 70%),
+    radial-gradient(40% 40% at 20% 80%, rgba(90, 90, 110, 0.12), transparent 70%);
+}

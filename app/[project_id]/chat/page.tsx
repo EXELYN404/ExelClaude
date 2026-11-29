@@ -1,16 +1,18 @@
 "use client";
-import Threads from '@/components/ui/Threads';
 import UserMenu from '@/components/auth/UserMenu';
 import { useEffect, useState, useRef, useCallback, useMemo, useDeferredValue, type ChangeEvent, type KeyboardEvent, type UIEvent } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { MotionDiv, MotionH3, MotionP, MotionButton } from '@/lib/motion';
 import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import Image from 'next/image';
 import { FaCode, FaDesktop, FaMobileAlt, FaPlay, FaStop, FaSync, FaCog, FaRocket, FaFolder, FaFolderOpen, FaFile, FaFileCode, FaCss3Alt, FaHtml5, FaJs, FaReact, FaPython, FaDocker, FaGitAlt, FaMarkdown, FaDatabase, FaPhp, FaJava, FaRust, FaVuejs, FaLock, FaHome, FaChevronUp, FaChevronRight, FaChevronDown, FaArrowLeft, FaArrowRight, FaRedo } from 'react-icons/fa';
 import { Tablet, History, Terminal, Download, ExternalLink, MousePointer, FilePlus, FolderPlus, Trash2, Search, Wrench, CheckCircle2, AlertCircle, FileDiff, X } from 'lucide-react';
 import { SiTypescript, SiGo, SiRuby, SiSvelte, SiJson, SiYaml, SiCplusplus } from 'react-icons/si';
 import { VscJson } from 'react-icons/vsc';
 import ChatLog from '@/components/chat/ChatLog';
+import ChatSidebar, { type SettingsTab } from '@/components/chat/ChatSidebar';
+import LiveActivityChip, { type AgentActivity } from '@/components/chat/LiveActivityChip';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
 import QuotaBadge from '@/components/chat/QuotaBadge';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
@@ -32,6 +34,7 @@ import {
   type ActiveModelOption,
 } from '@/lib/utils/cliOptions';
 
+const Threads = dynamic(() => import('@/components/ui/Threads'), { ssr: false });
 const ProjectSettings = dynamic(
   () => import('@/components/settings/ProjectSettings').then((m) => m.ProjectSettings),
   { ssr: false }
@@ -279,6 +282,11 @@ export default function ChatPage() {
   const [showPreview, setShowPreview] = useState(true);
   const [deviceMode, setDeviceMode] = useState<'desktop'|'tablet'|'mobile'>('desktop');
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
+  // True when this page was opened from the home composer; used to play the
+  // "chat area slides down" entrance once, not on every visit.
+  const arrivedWithPromptRef = useRef<boolean>(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [showPreviewLogs, setShowPreviewLogs] = useState(false);
   const [previewLogs, setPreviewLogs] = useState<string[]>([]);
@@ -433,94 +441,23 @@ export default function ChatPage() {
     previewUrlRef.current = previewUrl;
   }, [previewUrl]);
 
-  const sendInitialPrompt = useCallback(async (initialPrompt: string) => {
-    if (initialPromptSent) {
-      return;
-    }
-
-    setAgentWorkComplete(false);
-    localStorage.setItem(`project_${projectId}_taskComplete`, 'false');
-
-    const requestId = crypto.randomUUID();
-
-    try {
-      setIsRunning(true);
-      setInitialPromptSent(true);
-
-      const requestBody = {
-        instruction: initialPrompt,
-        images: [],
-        isInitialPrompt: true,
-        cliPreference: preferredCli,
-        conversationId: conversationId || undefined,
-        requestId,
-        selectedModel,
-        thinkingMode,
-      };
-
-      const r = await fetch(`${API_BASE}/api/chat/${projectId}/act`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!r.ok) {
-        const errorText = await r.text();
-        console.error('❌ API Error:', errorText);
-        setInitialPromptSent(false);
-        return;
-      }
-
-      const result = await r.json();
-      const returnedConversationId =
-        typeof result?.conversationId === 'string'
-          ? result.conversationId
-          : typeof result?.conversation_id === 'string'
-          ? result.conversation_id
-          : undefined;
-      if (returnedConversationId) {
-        setConversationId(returnedConversationId);
-      }
-
-      const resolvedRequestId =
-        typeof result?.requestId === 'string'
-          ? result.requestId
-          : typeof result?.request_id === 'string'
-          ? result.request_id
-          : requestId;
-      const userMessageId =
-        typeof result?.userMessageId === 'string'
-          ? result.userMessageId
-          : typeof result?.user_message_id === 'string'
-          ? result.user_message_id
-          : '';
-
-      createRequest(resolvedRequestId, userMessageId, initialPrompt, 'act');
-      setPrompt('');
-
-      const newUrl = new URL(window.location.href);
-      newUrl.searchParams.delete('initial_prompt');
-      window.history.replaceState({}, '', newUrl.toString());
-    } catch (error) {
-      console.error('Error sending initial prompt:', error);
-      setInitialPromptSent(false);
-    } finally {
-      setIsRunning(false);
-    }
-  }, [initialPromptSent, preferredCli, conversationId, projectId, selectedModel, thinkingMode, createRequest]);
-
-  // Guarded trigger that can be called from multiple places safely
+  // Guarded trigger that can be called from multiple places safely.
+  // The home composer hands the first message over through the URL so the chat
+  // page can paint immediately and start the request itself (chat mode by default).
   const triggerInitialPromptIfNeeded = useCallback(() => {
     const initialPromptFromUrl = searchParams?.get('initial_prompt');
     if (!initialPromptFromUrl) return;
     if (initialPromptSentRef.current) return;
-    // Synchronously guard to prevent double ACT calls
+    // Synchronously guard to prevent double requests
     initialPromptSentRef.current = true;
     setInitialPromptSent(true);
-    
-    // Store the selected model and assistant in sessionStorage when returning
+    arrivedWithPromptRef.current = true;
+
     const cliFromUrl = searchParams?.get('cli');
     const modelFromUrl = searchParams?.get('model');
+    const modeFromUrl = searchParams?.get('mode') === 'act' ? 'act' : 'chat';
+    setMode(modeFromUrl);
+
     if (cliFromUrl) {
       const sanitizedCli = sanitizeCli(cliFromUrl);
       sessionStorage.setItem('selectedAssistant', sanitizedCli);
@@ -530,13 +467,40 @@ export default function ChatPage() {
     } else if (modelFromUrl) {
       sessionStorage.setItem('selectedModel', sanitizeModel(preferredCli, modelFromUrl));
     }
-    
-    // Don't show the initial prompt in the input field
-    // setPrompt(initialPromptFromUrl);
-    setTimeout(() => {
-      sendInitialPrompt(initialPromptFromUrl);
-    }, 300);
-  }, [searchParams, sendInitialPrompt, preferredCli]);
+
+    const resolvedModel = modelFromUrl ? sanitizeModel(cliFromUrl ? sanitizeCli(cliFromUrl) : preferredCli, modelFromUrl) : undefined;
+    if (resolvedModel) {
+      setSelectedModel(resolvedModel);
+    }
+
+    const imagesFromUrl = (() => {
+      const raw = searchParams?.get('initial_images');
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })();
+
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('initial_prompt');
+    cleanUrl.searchParams.delete('initial_images');
+    cleanUrl.searchParams.delete('mode');
+    window.history.replaceState({}, '', cleanUrl.toString());
+
+    // Let the composer/message list paint before the network call starts.
+    requestAnimationFrame(() => {
+      void runAct(initialPromptFromUrl, imagesFromUrl, { mode: modeFromUrl, model: resolvedModel });
+    });
+  }, [searchParams, preferredCli, runAct]);
+
+  // Kick the handed-over prompt off as soon as the page mounts so the message
+  // renders without waiting for project metadata to load.
+  useEffect(() => {
+    triggerInitialPromptIfNeeded();
+  }, [triggerInitialPromptIfNeeded]);
 
 const loadCliStatuses = useCallback(async () => {
   const optimistic: Record<string, CliStatusSnapshot> = {};
@@ -1878,9 +1842,15 @@ const persistProjectPreferences = useCallback(
     });
   };
 
-  async function runAct(messageOverride?: string, externalImages?: any[]) {
+  async function runAct(
+    messageOverride?: string,
+    externalImages?: any[],
+    overrides?: { mode?: 'act' | 'chat'; model?: string },
+  ) {
     let finalMessage = messageOverride || prompt;
     const imagesToUse = externalImages || uploadedImages;
+    const effectiveMode = overrides?.mode ?? mode;
+    const effectiveModel = overrides?.model ?? selectedModel;
 
     if (!finalMessage.trim() && imagesToUse.length === 0) {
       alert('Please enter a task description or upload an image.');
@@ -1900,7 +1870,7 @@ const persistProjectPreferences = useCallback(
     }
 
     // Add additional instructions in Chat Mode
-    if (mode === 'chat') {
+    if (effectiveMode === 'chat') {
       finalMessage = finalMessage + "\n\nDo not modify code, only answer to the user's request.";
     }
 
@@ -1909,8 +1879,8 @@ const persistProjectPreferences = useCallback(
       message: finalMessage.trim(),
       imageCount: imagesToUse.length,
       cliPreference: preferredCli,
-      model: selectedModel,
-      mode
+      model: effectiveModel,
+      mode: effectiveMode
     });
 
     // Check for duplicate pending requests
@@ -2030,7 +2000,7 @@ const persistProjectPreferences = useCallback(
         cliPreference: preferredCli,
         conversationId: conversationId || undefined,
         requestId,
-        selectedModel,
+        selectedModel: effectiveModel,
         thinkingMode,
       };
 
@@ -2172,7 +2142,7 @@ const persistProjectPreferences = useCallback(
           ? result.user_message_id
           : '';
 
-      createRequest(resolvedRequestId, userMessageId, finalMessage, mode);
+      createRequest(resolvedRequestId, userMessageId, finalMessage, effectiveMode);
       setSelectedElement(null);
       setPrompt('');
       // Clean up old format images if any
@@ -2695,12 +2665,12 @@ const persistProjectPreferences = useCallback(
   
   useEffect(() => {
     if (!hasActiveRequests) {
-      // Only auto-boot from a clean idle runtime: `ready`/`error` mean a boot
-      // already happened for this page, and retrying would spawn a second dev
-      // server (EADDRINUSE) or hammer a broken project.
-      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
-        start();
-      } else if (previousActiveState.current) {
+      if (previousActiveState.current) {
+        // Boot the preview only once a turn actually produced changes; booting a
+        // WebContainer for an idle page costs hundreds of MB for nothing.
+        if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
+          start();
+        }
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
         Array.from(tabDraftsRef.current.entries()).forEach(([tabPath, draft]) => {
           if (draft.saved === draft.edited) {
@@ -2875,7 +2845,12 @@ const persistProjectPreferences = useCallback(
 
       `}</style>
 
-      <div className="relative flex h-screen flex-col overflow-hidden bg-[#050507]">
+      <motion.div
+        className="relative flex h-screen flex-col overflow-hidden bg-[#050507]"
+        initial={arrivedWithPromptRef.current ? { opacity: 0, y: 26 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+      >
         <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
           <Threads
             color={[1, 1, 1]}
@@ -2896,28 +2871,32 @@ const persistProjectPreferences = useCallback(
             opacity={0.13}
           />
         </div>
-        <header className="relative z-20 flex h-11 shrink-0 items-center justify-between border-b border-white/10 bg-[#070709]/80 px-3 backdrop-blur-xl">
-          <div className="flex min-w-0 items-center gap-2">
+        <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#070709]/80 px-3 backdrop-blur-xl">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               onClick={() => router.push('/app')}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-zinc-200 transition-colors hover:bg-white/[0.06]"
               title="Back to home"
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M19 12H5M12 19L5 12L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
+              <Image src="/exelyn-logo.svg" alt="EXELYN AI" width={360} height={80} priority className="h-8 w-auto" />
             </button>
-            <span className="truncate text-sm font-medium text-zinc-100">{projectName || 'Loading...'}</span>
+            <span className="h-4 w-px bg-white/10" aria-hidden="true" />
+            <span className="truncate text-xs text-zinc-400">{projectName || 'Loading...'}</span>
           </div>
           <UserMenu />
         </header>
 
         <div className="relative z-10 flex min-h-0 flex-1">
-          {/* Left: Chat window */}
-          <div
-            style={{ width: '30%' }}
-            className="flex h-full flex-col border-r border-white/10 bg-[#070709]"
-          >
+          <ChatSidebar
+            projectId={projectId}
+            onOpenSettings={(tab) => {
+              setSettingsTab(tab);
+              setShowGlobalSettings(true);
+            }}
+          />
+
+          {/* Center: Chat window */}
+          <div className="flex h-full w-[34%] min-w-[340px] max-w-[600px] shrink-0 flex-col border-r border-white/10 bg-[#070709]">
             {/* Chat log area */}
             <div className="flex-1 min-h-0">
               <ChatErrorBoundary>
@@ -2961,6 +2940,17 @@ const persistProjectPreferences = useCallback(
                     void loadHistory();
                   }
                 }}
+                onAgentActivity={(activity) => {
+                  setAgentActivity((previous) => ({
+                    state: activity.state,
+                    message: activity.message ?? null,
+                    requestId: activity.requestId ?? null,
+                    startedAt:
+                      activity.state === 'running' && previous?.state === 'running' && previous.requestId === activity.requestId
+                        ? previous.startedAt
+                        : Date.now(),
+                  }));
+                }}
                 onProjectStatusUpdate={handleProjectStatusUpdate}
                 startRequest={startRequest}
                 completeRequest={completeRequest}
@@ -2970,6 +2960,7 @@ const persistProjectPreferences = useCallback(
             
             {/* Prompt composer */}
             <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
+              <LiveActivityChip activity={agentActivity} visible />
               <QuotaBadge />
               <div className="mt-1.5">
               <ChatInput
@@ -4277,7 +4268,7 @@ const persistProjectPreferences = useCallback(
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
       
 
       {/* Publish Modal */}
@@ -4423,7 +4414,7 @@ const persistProjectPreferences = useCallback(
           projectId={projectId}
           projectName={projectName}
           projectDescription={projectDescription}
-          initialTab="services"
+          initialTab={settingsTab}
           onProjectUpdated={({ name, description }) => {
             setProjectName(name);
             setProjectDescription(description ?? '');

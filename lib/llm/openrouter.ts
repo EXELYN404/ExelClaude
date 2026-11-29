@@ -31,6 +31,7 @@ const FALLBACK_FREE_MODELS: FreeModel[] = [
 ];
 
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+const FIRST_BYTE_TIMEOUT_MS = Number(process.env.OPENROUTER_FIRST_BYTE_TIMEOUT_MS ?? 30_000);
 let catalogCache: { models: FreeModel[]; fetchedAt: number } | null = null;
 
 function isZeroPrice(value: unknown): boolean {
@@ -277,7 +278,21 @@ export function createOpenRouterModel(
     },
     fetch: async (input, init) => {
       const started = Date.now();
-      const response = await fetch(input as RequestInfo | URL, init as RequestInit);
+      // Bound the wait for the first byte so a stalled free model cannot block
+      // the whole run; the caller rotates to the next healthy model instead.
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(new Error(`OpenRouter sent no data within ${FIRST_BYTE_TIMEOUT_MS}ms`)),
+        FIRST_BYTE_TIMEOUT_MS,
+      );
+      const callerSignal = (init as RequestInit | undefined)?.signal;
+      const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+      let response: Response;
+      try {
+        response = await fetch(input as RequestInfo | URL, { ...(init as RequestInit), signal });
+      } finally {
+        clearTimeout(timer);
+      }
       try {
         onHeaders?.({
           remaining: parseHeaderNumber(response.headers.get('x-ratelimit-remaining')),

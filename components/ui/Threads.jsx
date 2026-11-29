@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import './Threads.css';
 
@@ -330,7 +330,7 @@ const Threads = ({
     const resize = () => {
       const width = Math.max(1, container.clientWidth);
       const height = Math.max(1, container.clientHeight);
-      const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const baseDpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const longest = Math.max(width, height) * baseDpr;
       const dpr = longest > MAX_RENDER_DIM ? (baseDpr * MAX_RENDER_DIM) / longest : baseDpr;
       canvas.width = Math.max(1, Math.round(width * dpr));
@@ -512,6 +512,25 @@ const Threads = ({
   });
 
   const { className = '', ...attributes } = rest;
+
+  // A WebGL context is the most expensive thing this decoration costs, so skip
+  // it on low-memory hardware and for users who asked for reduced motion.
+  const [skipCanvas] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const memory = navigator.deviceMemory;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    return reducedMotion || (typeof memory === 'number' && memory > 0 && memory < 4);
+  });
+
+  if (skipCanvas) {
+    return (
+      <div
+        className={`threads-container threads-fallback${className ? ` ${className}` : ''}`}
+        aria-hidden="true"
+        {...attributes}
+      />
+    );
+  }
 
   return (
     <div ref={containerRef} className={`threads-container${className ? ` ${className}` : ''}`} {...attributes}>

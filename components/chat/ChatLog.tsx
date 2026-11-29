@@ -1101,6 +1101,7 @@ interface ChatLogProps {
   onPreviewError?: (message: string) => void;
   onPreviewSuccess?: () => void;
   onCheckpointEvent?: (status: string, metadata?: Record<string, unknown>) => void;
+  onAgentActivity?: (activity: { state: 'running' | 'completed' | 'error'; message?: string | null; requestId?: string | null }) => void;
   startRequest?: (requestId: string) => void;
   completeRequest?: (requestId: string, isSuccessful: boolean, errorMessage?: string) => void;
   onAddUserMessage?: (handlers: {
@@ -1109,7 +1110,7 @@ interface ChatLogProps {
   }) => void;
 }
 
-export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, startRequest, completeRequest, onAddUserMessage }: ChatLogProps) {
+export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage }: ChatLogProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [selectedLog, setSelectedLog] = useState<LogEntry | null>(null);
@@ -1538,6 +1539,28 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
 
       const requestKey = statusData?.requestId ?? requestId;
 
+      if (resolvedStatus === 'running' || resolvedStatus === 'starting') {
+        onAgentActivity?.({
+          state: 'running',
+          message: typeof statusData?.message === 'string' ? statusData.message : null,
+          requestId: requestKey ?? null,
+        });
+      } else if (resolvedStatus === 'completed') {
+        onAgentActivity?.({
+          state: 'completed',
+          message: typeof statusData?.message === 'string' ? statusData.message : null,
+          requestId: requestKey ?? null,
+        });
+      } else if (resolvedStatus === 'error' && requestKey) {
+        // Transport hiccups (e.g. SSE reconnect) carry no request id; only real
+        // agent failures should surface in the activity chip.
+        onAgentActivity?.({
+          state: 'error',
+          message: typeof statusData?.message === 'string' ? statusData.message : null,
+          requestId: requestKey,
+        });
+      }
+
       if (requestKey && (resolvedStatus === 'starting' || resolvedStatus === 'running')) {
         startRequest?.(requestKey);
       }
@@ -1550,7 +1573,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         completeRequest?.(requestKey, false, statusData?.message);
       }
     },
-    [onProjectStatusUpdate, onSessionStatusChange, onPreviewError, onPreviewSuccess, onCheckpointEvent, startRequest, completeRequest]
+    [onProjectStatusUpdate, onSessionStatusChange, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest]
   );
 
   const handleRealtimeError = useCallback((error: Error) => {
