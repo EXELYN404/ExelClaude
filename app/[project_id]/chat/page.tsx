@@ -20,6 +20,7 @@ import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
 import { useWebContainer } from '@/hooks/useWebContainer';
+import { shouldBootPreview } from '@/lib/webcontainer/preview-decision';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import {
@@ -2664,8 +2665,34 @@ const persistProjectPreferences = useCallback(
     };
   }, [fileSearchQuery, projectId]);
 
-  // NEW: Auto control preview server and refresh tree/preview when an AI turn completes
+  // Auto control preview server and refresh tree/preview when an AI turn completes
   const previousActiveState = useRef(false);
+
+  // A WebContainer preview costs hundreds of MB, so only boot one when a turn
+  // actually changed files. The fingerprint is primed on load and updated after
+  // every turn.
+  const lastFilesFingerprintRef = useRef<string | null>(null);
+
+  const fetchFilesFingerprint = useCallback(async (): Promise<string | null> => {
+    try {
+      const response = await fetch(`${API_BASE}/api/projects/${projectId}/files/fingerprint`, {
+        cache: 'no-store',
+      });
+      if (!response.ok) return null;
+      const payload = await response.json();
+      const version = payload?.data?.version;
+      return typeof version === 'string' ? version : null;
+    } catch {
+      return null;
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    lastFilesFingerprintRef.current = null;
+    void fetchFilesFingerprint().then((version) => {
+      if (lastFilesFingerprintRef.current === null) lastFilesFingerprintRef.current = version;
+    });
+  }, [fetchFilesFingerprint]);
   
   useEffect(() => {
     if (!hasActiveRequests) {
@@ -2673,7 +2700,12 @@ const persistProjectPreferences = useCallback(
         // Boot the preview only once a turn actually produced changes; booting a
         // WebContainer for an idle page costs hundreds of MB for nothing.
         if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
-          start();
+          void (async () => {
+            const current = await fetchFilesFingerprint();
+            const baseline = lastFilesFingerprintRef.current;
+            if (current) lastFilesFingerprintRef.current = current;
+            if (shouldBootPreview(baseline, current)) await start();
+          })();
         }
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
         Array.from(tabDraftsRef.current.entries()).forEach(([tabPath, draft]) => {
@@ -2695,7 +2727,7 @@ const persistProjectPreferences = useCallback(
     }
 
     previousActiveState.current = hasActiveRequests;
-  }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory]);
+  }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, fetchFilesFingerprint, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory]);
 
   // Poll for file changes in code view (low frequency & visibility-aware)
   useEffect(() => {

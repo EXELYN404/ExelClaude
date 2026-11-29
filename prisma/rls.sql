@@ -128,3 +128,14 @@ begin
       foreign key (id) references auth.users (id) on delete cascade;
   end if;
 end $$;
+
+-- ------------------------------------------------------- llm_usage_events
+-- Per-request usage ledger. Server-only: RLS with no policies denies
+-- anon/authenticated, so the anon key cannot read other accounts' usage
+-- through PostgREST. Prisma connects as the owner and is unaffected.
+alter table public.llm_usage_events enable row level security;
+revoke all on table public.llm_usage_events from anon, authenticated;
+
+-- Prisma's migration bookkeeping is not application data either.
+alter table public._prisma_migrations enable row level security;
+revoke all on table public._prisma_migrations from anon, authenticated;
