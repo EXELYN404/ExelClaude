@@ -24,6 +24,15 @@ import {
 import { updateProjectActivity } from '@/lib/services/project';
 import { autoSyncProjectToGitHub } from '@/lib/services/github';
 import { createAgentTools } from './tools';
+import { requestApproval } from '@/lib/services/approvals';
+import { requestCommandRun } from '@/lib/services/commands';
+
+/**
+ * Free OpenRouter models often stall before the first token. Without a cap the
+ * user waits for a model that will never answer; rotating at 12s keeps the
+ * worst case close to the fastest healthy model.
+ */
+const FIRST_TOKEN_TIMEOUT_MS = 12_000;
 
 export interface AgentImage {
   url: string;
@@ -52,7 +61,8 @@ Rules:
 - Keep the app runnable. Prefer plain React + CSS unless the user asks for a specific library.
 - Do not ask clarifying questions. Make sensible decisions and state assumptions in your final summary.
 - When the task is done, call the finish tool with a concise summary of the changes.
-- You cannot run shell commands. The project is mounted into the user's browser (WebContainers) and previewed there, so write files that run as-is with no build step of your own.
+- The project runs inside the user's browser (WebContainers). You can run shell commands with run_command, but only while the preview is running; if a command reports that the preview is not running, ask the user to start it instead of retrying blindly.
+- Read the output of every command you run before deciding the next step.
 - Never expose secrets, tokens, or environment variables in generated client code.`;
 
 function buildUserContent(instruction: string, images: AgentImage[] | undefined) {
@@ -160,6 +170,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             publishStatus(projectId, requestId, 'running', `Tool failed: ${output.slice(0, 200)}`);
           }
         },
+        runCommand: async (command) => {
+          publishStatus(projectId, requestId, 'running', `$ ${command}`);
+          const result = await requestCommandRun({ projectId, requestId, command });
+          return { output: result.output, exitCode: result.exitCode, status: result.status };
+        },
+        requestApproval: async ({ tool, summary }) => {
+          publishStatus(projectId, requestId, 'running', summary);
+          const decision = await requestApproval({ projectId, requestId, tool, summary });
+          publishStatus(projectId, requestId, 'running', decision === 'approved' ? 'Approved by user' : 'Rejected by user');
+          return decision === 'approved';
+        },
       });
 
       try {
@@ -169,6 +190,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           recordModelResult(candidate.id, { ok: info.status < 400, ...info });
         });
 
+        const attemptAbort = new AbortController();
         const attempt = streamText({
           model: resolved.model,
           system: SYSTEM_PROMPT,
@@ -176,6 +198,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           tools,
           stopWhen: [stepCountIs(30), hasToolCall('finish')],
           temperature: 0.2,
+          abortSignal: attemptAbort.signal,
         });
 
         text = '';
@@ -201,10 +224,28 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           });
         };
 
-        for await (const delta of attempt.textStream) {
+        const stream = attempt.textStream[Symbol.asyncIterator]();
+        let watchdog: ReturnType<typeof setTimeout> | undefined;
+        const first = await Promise.race([
+          stream.next(),
+          new Promise<'timeout'>((resolve) => {
+            watchdog = setTimeout(() => resolve('timeout'), FIRST_TOKEN_TIMEOUT_MS);
+          }),
+        ]);
+        if (watchdog) clearTimeout(watchdog);
+
+        if (first === 'timeout') {
+          attemptAbort.abort();
+          throw new Error(`No first token within ${FIRST_TOKEN_TIMEOUT_MS}ms`);
+        }
+
+        let chunk = first;
+        while (!chunk.done) {
+          const delta = chunk.value as string;
           text += delta;
           publishedChars += delta.length;
           publishStreaming();
+          chunk = await stream.next();
         }
 
         usagePromise = attempt.usage;

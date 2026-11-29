@@ -4,6 +4,8 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import type { Workspace } from '@/lib/workspace';
 import { normalizeWorkspacePath } from '@/lib/workspace/memory';
+import { describeApproval } from '@/lib/chat/approvals';
+import { isRiskyCommand } from '@/lib/chat/commands';
 
 const MAX_FILE_BYTES = 400_000;
 const MAX_LIST_ENTRIES = 400;
@@ -11,6 +13,10 @@ const MAX_LIST_ENTRIES = 400;
 export interface ToolCallbacks {
   onToolStart?: (name: string, input: unknown) => void;
   onToolFinish?: (name: string, output: string, isError: boolean) => void;
+  /** Destructive tools wait for the user's answer before touching the workspace. */
+  requestApproval?: (request: { tool: string; summary: string }) => Promise<boolean>;
+  /** Runs a shell command in the project's preview container. */
+  runCommand?: (command: string) => Promise<{ output: string; exitCode: number | null; status: string }>;
 }
 
 function truncate(value: string, limit = 20_000): string {
@@ -74,8 +80,40 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
       execute: wrap('delete_file', async ({ path }) => {
         const normalized = normalizeWorkspacePath(path);
         if (!normalized) throw new Error('A path is required');
+        if (callbacks.requestApproval) {
+          const approved = await callbacks.requestApproval({
+            tool: 'delete_file',
+            summary: describeApproval('delete_file', normalized),
+          });
+          if (!approved) return `Cancelled: the user rejected deleting ${normalized}. Nothing was deleted.`;
+        }
         await workspace.remove(normalized);
         return `Deleted ${normalized}`;
+      }),
+    }),
+    run_command: tool({
+      description:
+        'Run a shell command inside the project preview container (bash-compatible shell, Node.js available). ' +
+        'The preview must be running; if it is not, the command fails and you should ask the user to start it. ' +
+        'Use it to inspect the workspace (ls, cat, grep), run builds/tests (npm run build), or debug the app. ' +
+        'Destructive or network commands require the user to approve them first.',
+      inputSchema: zodSchema(
+        z.object({
+          command: z.string().describe('The exact shell command to run, e.g. "ls -la" or "npm run build"'),
+        }),
+      ),
+      execute: wrap('run_command', async ({ command }) => {
+        if (!callbacks.runCommand) throw new Error('Command execution is not available');
+        if (callbacks.requestApproval && isRiskyCommand(command)) {
+          const approved = await callbacks.requestApproval({
+            tool: 'run_command',
+            summary: describeApproval('run_command', command),
+          });
+          if (!approved) return `Cancelled: the user rejected running "${command}".`;
+        }
+        const result = await callbacks.runCommand(command);
+        const header = result.status === 'done' ? `exit code ${result.exitCode}` : result.status;
+        return `${header}\n${result.output || '(no output)'}`;
       }),
     }),
     finish: tool({

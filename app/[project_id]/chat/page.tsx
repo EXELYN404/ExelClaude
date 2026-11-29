@@ -15,12 +15,18 @@ import ChatSidebar, { type SettingsTab } from '@/components/chat/ChatSidebar';
 import LiveActivityChip, { type AgentActivity } from '@/components/chat/LiveActivityChip';
 import UsagePanel from '@/components/usage/UsagePanel';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
+import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
+import CommandRunner from '@/components/chat/CommandRunner';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
 import { useWebContainer } from '@/hooks/useWebContainer';
-import { shouldBootPreview } from '@/lib/webcontainer/preview-decision';
+import {
+  PREVIEW_IDLE_TIMEOUT_MS,
+  isPreviewIdle,
+  shouldSuggestPreview,
+} from '@/lib/webcontainer/preview-decision';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import {
@@ -348,6 +354,9 @@ export default function ChatPage() {
   const [deploymentStatus, setDeploymentStatus] = useState<'idle' | 'deploying' | 'ready' | 'error'>('idle');
   const deployPollRef = useRef<NodeJS.Timeout | null>(null);
   const [isStartingPreview, setIsStartingPreview] = useState(false);
+  const [previewSuggested, setPreviewSuggested] = useState(false);
+  const [previewIdleStopped, setPreviewIdleStopped] = useState(false);
+  const lastPreviewActivityRef = useRef(Date.now());
   const [previewInitializationMessage, setPreviewInitializationMessage] = useState('Starting development server...');
   const [showTerminal, setShowTerminal] = useState(false);
   const {
@@ -818,6 +827,9 @@ const persistProjectPreferences = useCallback(
   const start = useCallback(async () => {
     setIsStartingPreview(true);
     setPreviewError(null);
+    setPreviewSuggested(false);
+    setPreviewIdleStopped(false);
+    lastPreviewActivityRef.current = Date.now();
     try {
       await startWorkspace();
       setCurrentRoute('/'); // Reset to root route when starting
@@ -880,12 +892,15 @@ const persistProjectPreferences = useCallback(
   const stop = useCallback(async () => {
     try {
       await stopWorkspace();
+    } catch (error) {
+      console.error('Error stopping preview:', error);
+    } finally {
+      // Clear the UI even when the runtime refuses to shut down cleanly: a
+      // stale iframe would keep the tab's memory allocated with no way back.
       setPreviewUrl(null);
       setPreviewError(null);
       setShowTerminal(false);
       setCurrentRoute('/');
-    } catch (error) {
-      console.error('Error stopping preview:', error);
     }
   }, [stopWorkspace]);
 
@@ -2699,12 +2714,14 @@ const persistProjectPreferences = useCallback(
       if (previousActiveState.current) {
         // Boot the preview only once a turn actually produced changes; booting a
         // WebContainer for an idle page costs hundreds of MB for nothing.
+        // The preview runtime costs hundreds of MB, so a finished turn only
+        // flags it as ready; the user decides when to spend that memory.
         if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
           void (async () => {
             const current = await fetchFilesFingerprint();
             const baseline = lastFilesFingerprintRef.current;
             if (current) lastFilesFingerprintRef.current = current;
-            if (shouldBootPreview(baseline, current)) await start();
+            if (shouldSuggestPreview(baseline, current)) setPreviewSuggested(true);
           })();
         }
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
@@ -2718,6 +2735,7 @@ const persistProjectPreferences = useCallback(
           void reloadCurrentFile();
         }
         if (previewUrl) {
+          lastPreviewActivityRef.current = Date.now();
           void syncProjectIntoWorkspace().then(() => refreshPreview());
         }
         if (showHistoryPanel) {
@@ -2728,6 +2746,32 @@ const persistProjectPreferences = useCallback(
 
     previousActiveState.current = hasActiveRequests;
   }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, fetchFilesFingerprint, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory]);
+
+  // Tear the preview down after a stretch without interaction; one click brings
+  // it back. A running WebContainer holds hundreds of MB even while unused.
+  useEffect(() => {
+    if (!previewUrl) return;
+
+    lastPreviewActivityRef.current = Date.now();
+    const markActive = () => {
+      lastPreviewActivityRef.current = Date.now();
+    };
+    const activityEvents: Array<keyof DocumentEventMap> = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+    activityEvents.forEach((event) => document.addEventListener(event, markActive, { passive: true }));
+    document.addEventListener('visibilitychange', markActive);
+
+    const timer = setInterval(() => {
+      if (!isPreviewIdle(lastPreviewActivityRef.current, Date.now())) return;
+      void stop();
+      setPreviewIdleStopped(true);
+    }, 30_000);
+
+    return () => {
+      activityEvents.forEach((event) => document.removeEventListener(event, markActive));
+      document.removeEventListener('visibilitychange', markActive);
+      clearInterval(timer);
+    };
+  }, [previewUrl, stop]);
 
   // Poll for file changes in code view (low frequency & visibility-aware)
   useEffect(() => {
@@ -2996,6 +3040,8 @@ const persistProjectPreferences = useCallback(
             
             {/* Prompt composer */}
             <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
+              <CommandRunner projectId={projectId} active={isRunning || hasActiveRequests} />
+              <ApprovalPrompt projectId={projectId} active={isRunning || hasActiveRequests} />
               <LiveActivityChip activity={agentActivity} visible />
               <div className="mt-1.5">
               <ChatInput
@@ -3980,7 +4026,11 @@ const persistProjectPreferences = useCallback(
                             </h3>
                             
                             <p className="text-zinc-400 max-w-lg mx-auto">
-                              Start your development server to see live changes
+                              {previewIdleStopped
+                                ? `Preview stopped after ${Math.round(PREVIEW_IDLE_TIMEOUT_MS / 60000)} minutes idle to save memory — click to start it again.`
+                                : previewSuggested
+                                  ? 'Changes are ready. The preview no longer starts by itself to save memory — click to start it.'
+                                  : 'Start your development server to see live changes'}
                             </p>
                           </>
                         )}

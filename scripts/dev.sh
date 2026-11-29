@@ -12,8 +12,29 @@ URL="http://127.0.0.1:${PORT}"
 
 pid_alive() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 
-# No ss/lsof in this image: match the command line instead.
-server_pid() { pgrep -f "next dev .*-p ${PORT}( |$)" | head -1; }
+# No ss/lsof in this image: resolve the pid that owns the listening socket
+# through /proc, then fall back to the command line. Next renames the listener
+# to "next-server", so matching only "next dev" leaves orphans holding the port.
+port_pids() {
+  local hex inodes inode fd pid
+  hex=$(printf '%04X' "$PORT")
+  inodes=$(awk -v p=":${hex}" '$2 ~ p"$" && $4 == "0A" {print $10}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u)
+  [ -n "${inodes:-}" ] || return 0
+  for inode in $inodes; do
+    for fd in /proc/[0-9]*/fd/*; do
+      [ "$(readlink "$fd" 2>/dev/null)" = "socket:[${inode}]" ] || continue
+      pid=${fd#/proc/}
+      echo "${pid%%/*}"
+    done
+  done | sort -u
+}
+
+server_pid() {
+  local owner
+  owner="$(port_pids | head -1)"
+  [ -n "${owner:-}" ] || owner="$(pgrep -f "next dev .*-p ${PORT}( |$)" | head -1)"
+  [ -n "${owner:-}" ] && echo "$owner"
+}
 
 http_ok() { curl -s -o /dev/null --max-time 2 "${URL}/login"; }
 
@@ -51,6 +72,14 @@ stop_server() {
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
   done
+  # The listener can outlive its "next dev" parent; kill whatever still owns the port.
+  for _ in $(seq 1 5); do
+    local owners
+    owners="$(port_pids)"
+    [ -n "${owners:-}" ] || break
+    echo "$owners" | xargs -r kill -KILL 2>/dev/null || true
+    sleep 1
+  done
   kill -KILL "-${pid}" 2>/dev/null || true
   pkill -KILL -f "next dev .*-p ${PORT}( |$)" 2>/dev/null || true
   rm -f "$PIDFILE"
@@ -84,7 +113,10 @@ case "${1:-start}" in
     ;;
   status)
     adopt >/dev/null
-    if pid_alive; then
+    owner="$(port_pids | head -1)"
+    if [ -n "${owner:-}" ]; then
+      echo "dev: running (pid ${owner}) -> ${URL}  log ${LOG}"
+    elif pid_alive; then
       echo "dev: running (pid $(cat "$PIDFILE")) -> ${URL}  log ${LOG}"
     else
       echo "dev: not running"

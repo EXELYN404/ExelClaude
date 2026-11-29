@@ -273,23 +273,91 @@ class WebContainerManager {
   }
 
   async runCommand(command: string): Promise<number> {
-    const instance = await this.ensureInstance();
-    const [bin, ...args] = command.split(/\s+/);
-    const process = await instance.spawn(bin, args);
-    this.pipeOutput(process, false);
-    return process.exit;
+    const result = await this.runCommandCapture(command);
+    return result.exitCode;
+  }
+
+  /**
+   * Runs a command and returns its combined output so the agent can read it.
+   * A command needs a booted container: starting one costs ~1GB, so callers
+   * must ask the user to open the preview first instead of booting silently.
+   */
+  async runCommandCapture(
+    command: string,
+    timeoutMs = 60_000,
+  ): Promise<{ output: string; exitCode: number }> {
+    if (!this.instance) {
+      throw new Error('Preview is not running. Ask the user to start the preview, then retry.');
+    }
+
+    const [bin, ...args] = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((part) => part.replace(/^["']|["']$/g, '')) ?? [];
+    if (!bin) throw new Error('A command is required');
+
+    const process = await this.instance.spawn(bin, args);
+    let output = '';
+    const reader = process.output.getReader();
+    const decoder = new TextDecoder();
+
+    const drain = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          output += typeof value === 'string' ? value : decoder.decode(value as Uint8Array, { stream: true });
+          if (output.length > 20_000) output = output.slice(0, 20_000);
+        }
+      } catch {
+        // stream closes when the process exits
+      }
+    })();
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+
+    const exitCode = await Promise.race([process.exit, timeout]);
+    if (timer) clearTimeout(timer);
+
+    if (exitCode === 'timeout') {
+      try {
+        process.kill();
+      } catch {
+        // already gone
+      }
+      await Promise.race([drain, new Promise((resolve) => setTimeout(resolve, 500))]);
+      return { output: `${output}\n[timed out after ${Math.round(timeoutMs / 1000)}s]`, exitCode: 124 };
+    }
+
+    await Promise.race([drain, new Promise((resolve) => setTimeout(resolve, 500))]);
+    return { output: output.replace(/\r/g, ''), exitCode: typeof exitCode === 'number' ? exitCode : 1 };
   }
 
   async stop(): Promise<void> {
-    this.devProcess?.kill();
+    // A half-booted container can throw from kill()/teardown(); every step is
+    // guarded so the caller always ends up with a cleared instance and the
+    // browser actually releases the runtime's memory.
+    try {
+      this.devProcess?.kill();
+    } catch {
+      // already gone
+    }
     this.devProcess = null;
-    this.shellProcess?.kill();
+    try {
+      this.shellProcess?.kill();
+    } catch {
+      // already gone
+    }
     this.shellProcess = null;
     this.shellInput = null;
     this.serverUrl = null;
 
     if (this.instance) {
-      this.instance.teardown();
+      try {
+        this.instance.teardown();
+      } catch {
+        // teardown is best effort
+      }
       this.instance = null;
       this.bootPromise = null;
     }
