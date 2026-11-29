@@ -5,15 +5,15 @@
 -- protect direct access through the Supabase anon/authenticated keys.
 -- ===========================================================================
 
--- ---------------------------------------------------------------- users
-alter table public.users enable row level security;
+-- ------------------------------------------------------------- app_users
+alter table public.app_users enable row level security;
 
-drop policy if exists users_select_own on public.users;
-create policy users_select_own on public.users
+drop policy if exists users_select_own on public.app_users;
+create policy users_select_own on public.app_users
   for select using (auth.uid() = id);
 
-drop policy if exists users_update_own on public.users;
-create policy users_update_own on public.users
+drop policy if exists users_update_own on public.app_users;
+create policy users_update_own on public.app_users
   for update using (auth.uid() = id) with check (auth.uid() = id);
 
 -- ------------------------------------------------------- user_settings
@@ -70,7 +70,7 @@ begin
 end $$;
 
 -- ------------------------------------------------------- signup trigger
--- Keeps public.users in sync with auth.users even when the OAuth callback
+-- Keeps public.app_users in sync with auth.users even when the OAuth callback
 -- is interrupted. Safe to run repeatedly.
 create or replace function public.handle_new_user()
 returns trigger
@@ -79,19 +79,20 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.users (id, email, github_login, display_name, avatar_url)
+  insert into public.app_users (id, email, github_login, display_name, avatar_url, updated_at)
   values (
     new.id,
     new.email,
     coalesce(new.raw_user_meta_data ->> 'user_name', new.raw_user_meta_data ->> 'preferred_username'),
     coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
-    new.raw_user_meta_data ->> 'avatar_url'
+    new.raw_user_meta_data ->> 'avatar_url',
+    now()
   )
   on conflict (id) do update
     set email = excluded.email,
-        github_login = coalesce(excluded.github_login, public.users.github_login),
-        display_name = coalesce(excluded.display_name, public.users.display_name),
-        avatar_url = coalesce(excluded.avatar_url, public.users.avatar_url),
+        github_login = coalesce(excluded.github_login, public.app_users.github_login),
+        display_name = coalesce(excluded.display_name, public.app_users.display_name),
+        avatar_url = coalesce(excluded.avatar_url, public.app_users.avatar_url),
         updated_at = now();
   return new;
 end;

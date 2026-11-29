@@ -2734,7 +2734,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
       )}
 
       {/* Display messages and logs together */}
-      <div className="flex-1 overflow-y-auto px-8 py-3 space-y-2 custom-scrollbar ">
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 custom-scrollbar">
         {isLoading && !hasLoadedOnce && !hasError && (
           <div className="flex items-center justify-center h-32 text-zinc-500 text-sm">
             <div className="flex flex-col items-center">
@@ -2783,12 +2783,12 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
               : undefined;
 
           return (
-            <div className="mb-4" key={reactKey}>
+            <div key={reactKey}>
                 {message.role === 'user' ? (
                   // User message - boxed on the right
                   <div className="flex justify-end">
-                    <div className="max-w-[80%] bg-zinc-800 rounded-lg px-4 py-3">
-                      <div className="text-sm text-zinc-100 break-words">
+                    <div className="max-w-[85%] rounded-2xl border border-white/10 bg-white/[0.06] px-3.5 py-2.5">
+                      <div className="text-[13.5px] leading-relaxed text-zinc-100 break-words">
                         {(() => {
                           const cleanedMessage = cleanUserMessage(messageText);
                           
@@ -2956,7 +2956,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                       />
                     ) : (
                       // Regular agent message - plain text
-                      <div className="text-sm text-zinc-100 leading-relaxed">
+                      <div className="text-[13.5px] leading-relaxed text-zinc-200">
                         {renderContentWithThinking(messageText)}
                       </div>
                     )}
@@ -2974,10 +2974,10 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         }).map((log, index) => (
           <div
             key={log.id ?? `log-${index}`}
-            className="mb-4 w-full cursor-pointer"
+            className="w-full cursor-pointer"
             onClick={() => openDetailModal(log)}
           >
-            <div className="text-sm text-zinc-100 leading-relaxed">
+            <div className="text-[13.5px] leading-relaxed text-zinc-200">
               {renderLogEntry(log)}
             </div>
           </div>

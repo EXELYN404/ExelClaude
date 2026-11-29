@@ -145,7 +145,7 @@ export default function ChatInput({
       setMessage('');
       setUploadedImages([]);
       if (textareaRef.current) {
-        textareaRef.current.style.height = '40px';
+        textareaRef.current.style.height = '44px';
       }
     } finally {
       // Reset submission locks after a reasonable delay
@@ -198,9 +198,9 @@ export default function ChatInput({
   const adjustTextareaHeight = () => {
     const textarea = textareaRef.current;
     if (textarea) {
-      textarea.style.height = '40px';
+      textarea.style.height = '44px';
       const scrollHeight = textarea.scrollHeight;
-      textarea.style.height = `${Math.min(scrollHeight, 200)}px`;
+      textarea.style.height = `${Math.min(scrollHeight, 160)}px`;
     }
   };
 
@@ -443,279 +443,216 @@ export default function ChatInput({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className={`rounded-2xl border border-white/15 bg-zinc-900/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_24px_60px_-32px_rgba(0,0,0,0.9)] backdrop-blur-2xl overflow-hidden transition-all duration-200 relative ${
-      isDragOver
-        ? 'border-white/40 bg-white/[0.06]'
-        : 'border-white/15'
-    }`}
+      className={`relative rounded-2xl border bg-zinc-900/70 p-2.5 backdrop-blur-xl transition-colors ${
+        isDragOver ? 'border-white/40 bg-white/[0.06]' : 'border-white/10 focus-within:border-white/25'
+      }`}
     >
-      <div className="p-4 space-y-3">
-        {/* Drag & Drop Overlay */}
-        {isDragOver && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/[0.04] backdrop-blur-sm rounded-2xl z-10 pointer-events-none">
-            <div className="text-zinc-300 text-lg font-medium mb-2">Drop images here</div>
-            <div className="text-zinc-400 text-sm">Drag and drop your image files</div>
-            <div className="mt-4">
-              <svg className="w-12 h-12 text-zinc-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {projectId && (
-              (!supportsImageUpload) ? (
-                <div
-                  className="flex items-center justify-center w-8 h-8 text-zinc-600 cursor-not-allowed opacity-50 rounded-full"
-                  title={
-                    preferredCli === 'qwen'
-                      ? 'Qwen Coder does not support image input. Please use Claude CLI.'
-                      : preferredCli === 'cursor'
-                      ? 'Cursor CLI does not support image input. Please use Claude CLI.'
-                      : 'This profile supports text only. Choose a vision-capable profile.'
-                  }
-                >
-                  <ImageIcon className="h-4 w-4" />
-                </div>
-              ) : (
-                <div
-                  className="flex items-center justify-center w-8 h-8 text-zinc-500 hover:text-zinc-400 hover:bg-white/[0.06] rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Upload images"
-                  onClick={() => {
-                    console.log('📸 Upload button clicked:', {
-                      projectId,
-                      supportsImageUpload,
-                      isUploading,
-                      disabled
-                    });
-                    if (fileInputRef.current) {
-                      console.log('📸 Triggering file input click');
-                      fileInputRef.current.click();
-                    } else {
-                      console.error('📸 fileInputRef is null');
-                    }
-                  }}
-                >
-                  <ImageIcon className="h-4 w-4" />
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={handleImageUpload}
-                    disabled={isUploading || disabled}
-                    className="hidden"
-                  />
-                </div>
-              )
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-col text-[11px] text-zinc-400 ">
-              <span>Assistant</span>
-              <select
-                value={preferredCli}
-                onChange={(e) => {
-                  onCliChange?.(e.target.value);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                }}
-                disabled={cliChangeDisabled || !onCliChange}
-                className="mt-1 w-32 rounded-md border border-white/15 bg-white/[0.04] text-zinc-300 text-xs py-1 px-2 focus:outline-none focus:ring-2 focus:ring-white/20 disabled:opacity-60"
-              >
-                {cliOptions.length === 0 && <option value={preferredCli}>{preferredCli}</option>}
-                {cliOptions.map(option => (
-                  <option key={option.id} value={option.id} disabled={!option.available}>
-                    {option.name}{!option.available ? ' (Unavailable)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col text-[11px] text-zinc-400 ">
-              <span>Model</span>
-              <select
-                value={selectedModelValue}
-                onChange={(e) => {
-                  const option = modelOptionsForCli.find(opt => opt.id === e.target.value);
-                  if (option) {
-                    onModelChange?.(option);
-                    requestAnimationFrame(() => textareaRef.current?.focus());
-                  }
-                }}
-                disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
-                className="mt-1 w-40 rounded-md border border-white/15 bg-white/[0.04] text-zinc-300 text-xs py-1 px-2 focus:outline-none focus:ring-2 focus:ring-white/20 disabled:opacity-60"
-              >
-                {modelOptionsForCli.length === 0 && <option value="">No models available</option>}
-                {modelOptionsForCli.length > 0 && selectedModelValue === '' && (
-                  <option value="" disabled>Select model</option>
-                )}
-                {modelOptionsForCli.map(option => (
-                  <option key={option.id} value={option.id} disabled={!option.available}>
-                    {option.name}{!option.available ? ' (Unavailable)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+      {isDragOver && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-white/[0.04] backdrop-blur-sm">
+          <div className="text-sm font-medium text-zinc-200">Drop images here</div>
+          <div className="mt-1 text-xs text-zinc-400">JPG, PNG, GIF, WEBP</div>
         </div>
+      )}
 
-        {selectedElement && (
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-mono font-medium text-zinc-100 shrink-0">&lt;{selectedElement.tag}&gt;</span>
-              <span className="truncate text-zinc-400" title={selectedElement.selector}>
-                {selectedElement.text ? `"${selectedElement.text}"` : selectedElement.selector}
-              </span>
-            </div>
-            {onClearSelectedElement && (
-              <button
-                type="button"
-                onClick={onClearSelectedElement}
-                className="text-zinc-500 hover:text-zinc-300 shrink-0"
-                title="Clear selected element"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+      {selectedElement && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-zinc-300">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 font-mono font-medium text-zinc-100">&lt;{selectedElement.tag}&gt;</span>
+            <span className="truncate text-zinc-400" title={selectedElement.selector}>
+              {selectedElement.text ? `"${selectedElement.text}"` : selectedElement.selector}
+            </span>
           </div>
-        )}
-
-        <div className="relative">
-          <textarea
-            ref={textareaRef}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={handleKeyDown}
-            className="w-full ring-offset-background placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50 resize-none text-[16px] leading-snug md:text-base bg-transparent focus:bg-transparent rounded-md p-2 text-zinc-100 border border-white/10 "
-            id="chatinput"
-            placeholder={placeholder}
-            disabled={isUploading || isSubmitting}
-            style={{ minHeight: '60px' }}
-          />
-          {isDragOver && projectId && supportsImageUpload && (
-            <div className="pointer-events-none absolute inset-0 bg-white/[0.05] rounded-md flex items-center justify-center z-10 border-2 border-dashed border-white/30">
-              <div className="text-center">
-                <div className="text-2xl mb-2">📸</div>
-                <div className="text-sm font-medium text-zinc-300 ">
-                  Drop images here
-                </div>
-                <div className="text-xs text-zinc-400 mt-1">
-                  Supports: JPG, PNG, GIF, WEBP
-                </div>
-              </div>
-            </div>
+          {onClearSelectedElement && (
+            <button
+              type="button"
+              onClick={onClearSelectedElement}
+              className="shrink-0 text-zinc-500 hover:text-zinc-300"
+              title="Clear selected element"
+            >
+              <X className="h-3 w-3" />
+            </button>
           )}
         </div>
+      )}
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-full border border-white/10 bg-white/[0.06] p-0.5">
+      <textarea
+        ref={textareaRef}
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        onKeyDown={handleKeyDown}
+        className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        id="chatinput"
+        rows={2}
+        placeholder={placeholder}
+        disabled={isUploading || isSubmitting}
+        style={{ maxHeight: '160px' }}
+      />
+
+      {uploadedImages.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5 px-1">
+          {uploadedImages.map((image) => (
+            <div key={image.id} className="group relative">
+              <div className="h-12 w-12 overflow-hidden rounded-lg border border-white/10 bg-[#09090B]/80">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={image.url} alt={image.filename} className="h-full w-full object-cover" />
+              </div>
               <button
                 type="button"
-                onClick={() => onModeChange?.('act')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 ${
-                  mode === 'act'
-                    ? 'bg-zinc-700 text-zinc-100 shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-300 '
-                }`}
-                title="Act Mode: AI can modify code and create/delete files"
+                onClick={() => removeImage(image.id)}
+                className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                title="Remove image"
               >
-                <Wrench className="h-3.5 w-3.5" />
-                <span>Act</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onModeChange?.('chat')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 ${
-                  mode === 'chat'
-                    ? 'bg-zinc-700 text-zinc-100 shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-300 '
-                }`}
-                title="Chat Mode: AI provides answers without modifying code"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span>Chat</span>
+                <X className="h-2.5 w-2.5" />
               </button>
             </div>
+          ))}
+        </div>
+      )}
 
-            {showThinkingToggle && (
-              <button
-                type="button"
-                onClick={() => onThinkingModeChange?.(!thinkingMode)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors border ${
-                  thinkingMode
-                    ? 'bg-zinc-800 text-white border-zinc-600'
-                    : 'bg-zinc-900 text-zinc-400 border-transparent hover:text-zinc-100'
-                }`}
-                title="Extended Thinking: deeper reasoning for complex architecture & debugging"
-              >
-                <Brain className="h-3.5 w-3.5" />
-                <span>Think</span>
-              </button>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {projectId && (
+          supportsImageUpload ? (
+            <button
+              type="button"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200 disabled:opacity-50"
+              title="Upload images"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleImageUpload}
+                disabled={isUploading || disabled}
+                className="hidden"
+              />
+            </button>
+          ) : (
+            <span
+              className="flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-lg text-zinc-600 opacity-50"
+              title={
+                preferredCli === 'qwen'
+                  ? 'Qwen Coder does not support image input. Please use Claude CLI.'
+                  : preferredCli === 'cursor'
+                  ? 'Cursor CLI does not support image input. Please use Claude CLI.'
+                  : 'This profile supports text only. Choose a vision-capable profile.'
+              }
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+            </span>
+          )
+        )}
+
+        <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+          <button
+            type="button"
+            onClick={() => onModeChange?.('act')}
+            className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+              mode === 'act' ? 'bg-white/10 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Act Mode: AI can modify code and create/delete files"
+          >
+            <Wrench className="h-3 w-3" />
+            <span>Act</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange?.('chat')}
+            className={`flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+              mode === 'chat' ? 'bg-white/10 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Chat Mode: AI provides answers without modifying code"
+          >
+            <MessageSquare className="h-3 w-3" />
+            <span>Chat</span>
+          </button>
+        </div>
+
+        {showThinkingToggle && (
+          <button
+            type="button"
+            onClick={() => onThinkingModeChange?.(!thinkingMode)}
+            className={`flex h-7 items-center gap-1 rounded-lg border px-1.5 text-[11px] font-medium transition-colors ${
+              thinkingMode
+                ? 'border-white/15 bg-white/10 text-zinc-100'
+                : 'border-transparent text-zinc-500 hover:text-zinc-200'
+            }`}
+            title="Extended Thinking: deeper reasoning for complex architecture & debugging"
+          >
+            <Brain className="h-3 w-3" />
+            <span>Think</span>
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <select
+            value={preferredCli}
+            onChange={(e) => {
+              onCliChange?.(e.target.value);
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
+            disabled={cliChangeDisabled || !onCliChange}
+            title="Assistant"
+            className="h-7 max-w-[128px] truncate rounded-lg border border-transparent bg-white/[0.05] px-1.5 text-[11px] text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white focus:outline-none disabled:opacity-60"
+          >
+            {cliOptions.length === 0 && <option value={preferredCli}>{preferredCli}</option>}
+            {cliOptions.map(option => (
+              <option key={option.id} value={option.id} disabled={!option.available}>
+                {option.name}{!option.available ? ' (Unavailable)' : ''}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedModelValue}
+            onChange={(e) => {
+              const option = modelOptionsForCli.find(opt => opt.id === e.target.value);
+              if (option) {
+                onModelChange?.(option);
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }
+            }}
+            disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
+            title="Model"
+            className="h-7 max-w-[146px] truncate rounded-lg border border-transparent bg-white/[0.05] px-1.5 text-[11px] text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white focus:outline-none disabled:opacity-60"
+          >
+            {modelOptionsForCli.length === 0 && <option value="">No models available</option>}
+            {modelOptionsForCli.length > 0 && selectedModelValue === '' && (
+              <option value="" disabled>Select model</option>
             )}
-          </div>
+            {modelOptionsForCli.map(option => (
+              <option key={option.id} value={option.id} disabled={!option.available}>
+                {option.name}{!option.available ? ' (Unavailable)' : ''}
+              </option>
+            ))}
+          </select>
 
           {isRunning && onStop ? (
             <button
               id="chatinput-stop-message-button"
               type="button"
               onClick={onStop}
-              className="flex size-8 items-center justify-center rounded-full bg-zinc-800 text-white transition-all duration-150 ease-out hover:bg-red-600"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-white transition-colors hover:bg-red-600"
               title="Stop generation"
               aria-label="Stop generation"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
+              <Square className="h-3 w-3 fill-current" />
             </button>
           ) : (
             <button
               id="chatinput-send-message-button"
               type="submit"
-              className="flex size-8 items-center justify-center rounded-full bg-white text-black transition-all duration-150 ease-out hover:bg-zinc-200 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
               disabled={disabled || isSubmitting || isUploading || (!message.trim() && uploadedImages.length === 0) || isRunning}
+              aria-label="Send message"
             >
-              <SendHorizontal className="h-4 w-4" />
+              <SendHorizontal className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       </div>
-
-      {/* Uploaded Images Preview */}
-      {uploadedImages.length > 0 && (
-        <div className="px-4 pb-3">
-          <div className="flex flex-wrap gap-2">
-            {uploadedImages.map((image, index) => (
-              <div key={image.id} className="relative group">
-                <div className="w-16 h-16 bg-[#09090B]/80 rounded-lg overflow-hidden border border-white/10">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image.url}
-                    alt={image.filename}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => removeImage(image.id)}
-                  className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Remove image"
-                >
-                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs px-1 py-0.5 rounded-b-lg truncate">
-                  {image.filename}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 text-xs text-zinc-400">
-            {uploadedImages.length} image{uploadedImages.length > 1 ? 's' : ''} uploaded • Ready to send
-          </div>
-        </div>
-      )}
     </form>
   );
 }

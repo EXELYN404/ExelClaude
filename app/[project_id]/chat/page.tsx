@@ -2898,7 +2898,7 @@ const persistProjectPreferences = useCallback(
 
       `}</style>
 
-      <div className="relative flex h-screen overflow-hidden bg-[#050507]">
+      <div className="relative flex h-screen flex-col overflow-hidden bg-[#050507]">
         <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
           <Threads
             color={[1, 1, 1]}
@@ -2919,38 +2919,118 @@ const persistProjectPreferences = useCallback(
             opacity={0.13}
           />
         </div>
-        <div className="fixed top-3 right-4 z-50">
-          <UserMenu />
-        </div>
-        <div className="relative z-10 h-full w-full flex">
-          {/* Left: Chat window */}
-          <div
-            style={{ width: '30%' }}
-            className="h-full border-r border-white/10 flex flex-col"
-          >
-            {/* Chat header */}
-            <div className="bg-[#09090B]/55 border-b border-white/10 p-4 h-[73px] flex items-center">
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={() => router.push('/app')}
-                  className="flex items-center justify-center w-8 h-8 text-zinc-500 hover:text-zinc-400 hover:bg-[#09090B]/70 rounded-full transition-colors"
-                  title="Back to home"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M19 12H5M12 19L5 12L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </button>
-                <div>
-                  <h1 className="text-lg font-semibold text-zinc-100 ">{projectName || 'Loading...'}</h1>
-                  {projectDescription && (
-                    <p className="text-sm text-zinc-400 ">
-                      {projectDescription}
-                    </p>
-                  )}
-                </div>
-              </div>
+        {/* Top bar */}
+        <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-white/10 bg-[#09090B]/70 px-3 backdrop-blur-xl">
+          <div className="flex min-w-0 shrink-0 items-center gap-1.5 md:w-[380px] xl:w-[400px]">
+            <button
+              onClick={() => router.push('/app')}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
+              title="Back to home"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M19 12H5M12 19L5 12L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+            <h1
+              className="truncate text-sm font-medium text-zinc-200"
+              title={projectDescription ? `${projectName} — ${projectDescription}` : projectName}
+            >
+              {projectName || 'Loading...'}
+            </h1>
+          </div>
+
+          <div className="flex flex-1 items-center justify-center gap-2">
+            <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+              <button
+                onClick={() => setShowPreview(true)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  showPreview
+                    ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+                title="Preview"
+              >
+                <FaDesktop size={12} />
+                <span className="hidden sm:inline">Preview</span>
+              </button>
+              <button
+                onClick={() => setShowPreview(false)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  !showPreview
+                    ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+                title="Code"
+              >
+                <FaCode size={12} />
+                <span className="hidden sm:inline">Code</span>
+              </button>
             </div>
-            
+
+            {showPreview && previewUrl && (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={refreshPreview}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
+                  title="Refresh preview"
+                >
+                  <FaRedo size={12} />
+                </button>
+                <a
+                  href={`${previewUrl.split('?')[0]}${currentRoute.startsWith('/') ? currentRoute : `/${currentRoute}`}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.04] text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
+                  title="Open preview in new tab"
+                >
+                  <ExternalLink size={13} />
+                </a>
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {showPreview && previewUrl && (
+              <div className="hidden items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] p-0.5 md:flex">
+                <button
+                  aria-label="Desktop preview"
+                  className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                    deviceMode === 'desktop' ? 'bg-white/10 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                  onClick={() => setDeviceMode('desktop')}
+                  title="Desktop"
+                >
+                  <FaDesktop size={12} />
+                </button>
+                <button
+                  aria-label="Tablet preview"
+                  className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                    deviceMode === 'tablet' ? 'bg-white/10 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                  onClick={() => setDeviceMode('tablet')}
+                  title="Tablet"
+                >
+                  <Tablet size={12} />
+                </button>
+                <button
+                  aria-label="Mobile preview"
+                  className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
+                    deviceMode === 'mobile' ? 'bg-white/10 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                  onClick={() => setDeviceMode('mobile')}
+                  title="Mobile"
+                >
+                  <FaMobileAlt size={12} />
+                </button>
+              </div>
+            )}
+            <UserMenu />
+          </div>
+        </header>
+
+        <div className="relative z-10 flex min-h-0 w-full flex-1">
+          {/* Left: Chat window */}
+          <div className="flex h-full w-[360px] shrink-0 flex-col border-r border-white/10 md:w-[380px] xl:w-[400px]">
             {/* Chat log area */}
             <div className="flex-1 min-h-0">
               <ChatErrorBoundary>
@@ -3002,7 +3082,7 @@ const persistProjectPreferences = useCallback(
             </div>
             
             {/* Simple input area */}
-            <div className="p-4 rounded-bl-2xl">
+            <div className="p-3 pt-2">
               <ChatInput
                 onSendMessage={(message, images) => {
                   // Pass images to runAct
@@ -3031,44 +3111,20 @@ const persistProjectPreferences = useCallback(
             </div>
           </div>
 
-          {/* Right: Preview/Code area */}
-          <div className="h-full flex flex-col bg-[#050507]/60" style={{ width: '70%' }}>
+          {/* Right: Preview/Code canvas */}
+          <div className="my-2 mr-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#09090B] shadow-2xl">
             {/* Content area */}
             <div className="flex-1 min-h-0 flex flex-col">
               {/* Controls Bar */}
-              <div className="bg-[#09090B]/70 border-b border-white/10 px-4 h-[73px] flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  {/* Toggle switch */}
-                  <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.06] p-1">
-                    <button
-                      className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                        showPreview 
-                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]' 
-                          : 'text-zinc-400 hover:text-zinc-100 '
-                      }`}
-                      onClick={() => setShowPreview(true)}
-                    >
-                      <span className="w-4 h-4 flex items-center justify-center"><FaDesktop size={16} /></span>
-                    </button>
-                    <button
-                      className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                        !showPreview 
-                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]' 
-                          : 'text-zinc-400 hover:text-zinc-100 '
-                      }`}
-                      onClick={() => setShowPreview(false)}
-                    >
-                      <span className="w-4 h-4 flex items-center justify-center"><FaCode size={16} /></span>
-                    </button>
-                  </div>
-                  
+              <div className="h-10 shrink-0 border-b border-white/10 bg-[#09090B]/70 px-2.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   {/* Code View Quick TypeScript Check */}
                   {!showPreview && (
                     <button
                       type="button"
                       onClick={handleRunTypeCheck}
                       disabled={isCheckingTypes}
-                      className={`h-9 px-3 flex items-center gap-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      className={`h-7 px-2 flex items-center gap-1.5 rounded-lg text-[11px] font-medium transition-colors ${
                         typeCheckResult && !typeCheckResult.ok
                           ? 'bg-red-950/40 text-red-300 border border-red-900/60 hover:bg-red-900/40'
                           : typeCheckResult && typeCheckResult.ok
@@ -3098,11 +3154,11 @@ const persistProjectPreferences = useCallback(
                   {showPreview && previewUrl && (
                     <div className="flex items-center gap-3">
                       {/* Route Navigation */}
-                      <div className="h-9 flex items-center bg-[#09090B]/70 rounded-lg px-3 border border-white/10 ">
+                      <div className="flex h-7 items-center rounded-lg border border-white/10 bg-white/[0.04] px-2">
                         <span className="text-zinc-500 mr-2">
                           <FaHome size={12} />
                         </span>
-                        <span className="text-sm text-zinc-400 mr-1">/</span>
+                        <span className="text-xs text-zinc-500 mr-1">/</span>
                         <input
                           type="text"
                           value={currentRoute.startsWith('/') ? currentRoute.slice(1) : currentRoute}
@@ -3115,7 +3171,7 @@ const persistProjectPreferences = useCallback(
                               navigateToRoute(currentRoute);
                             }
                           }}
-                          className="bg-transparent text-sm text-zinc-300 outline-none w-40"
+                          className="w-32 bg-transparent text-xs text-zinc-300 outline-none"
                           placeholder="route"
                         />
                         <button
@@ -3129,7 +3185,7 @@ const persistProjectPreferences = useCallback(
                       {/* Action Buttons Group */}
                       <div className="flex items-center gap-1.5">
                         <button 
-                          className="h-9 w-9 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
+                          className="h-7 w-7 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
                           onClick={refreshPreview}
                           title="Refresh preview"
                         >
@@ -3141,7 +3197,7 @@ const persistProjectPreferences = useCallback(
                           href={`${previewUrl.split('?')[0]}${currentRoute.startsWith('/') ? currentRoute : `/${currentRoute}`}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-9 w-9 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
+                          className="h-7 w-7 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
                           title="Open preview in new tab"
                         >
                           <ExternalLink size={14} />
@@ -3151,7 +3207,7 @@ const persistProjectPreferences = useCallback(
                         <button
                           type="button"
                           onClick={toggleInspectorMode}
-                          className={`h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
+                          className={`h-7 w-7 flex items-center justify-center rounded-lg transition-colors ${
                             isInspectorActive
                               ? 'bg-white/[0.04] text-zinc-400 border border-white/10'
                               : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
@@ -3165,7 +3221,7 @@ const persistProjectPreferences = useCallback(
                         <button
                           type="button"
                           onClick={() => setShowPreviewLogs(prev => !prev)}
-                          className={`relative h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
+                          className={`relative h-7 w-7 flex items-center justify-center rounded-lg transition-colors ${
                             showPreviewLogs
                               ? 'bg-zinc-800 text-white'
                               : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
@@ -3177,46 +3233,6 @@ const persistProjectPreferences = useCallback(
                             <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
                           )}
                         </button>
-                        
-                        {/* Device Mode Toggle */}
-                        <div className="h-9 flex items-center gap-1 bg-[#09090B]/70 rounded-lg px-1 border border-white/10 ">
-                          <button
-                            aria-label="Desktop preview"
-                            className={`h-7 w-7 flex items-center justify-center rounded transition-colors ${
-                              deviceMode === 'desktop' 
-                                ? 'text-zinc-400 bg-white/[0.04] ' 
-                                : 'text-zinc-500 hover:text-zinc-400 '
-                            }`}
-                            onClick={() => setDeviceMode('desktop')}
-                            title="Desktop"
-                          >
-                            <FaDesktop size={14} />
-                          </button>
-                          <button
-                            aria-label="Tablet preview"
-                            className={`h-7 w-7 flex items-center justify-center rounded transition-colors ${
-                              deviceMode === 'tablet'
-                                ? 'text-zinc-400 bg-white/[0.04] '
-                                : 'text-zinc-500 hover:text-zinc-400 '
-                            }`}
-                            onClick={() => setDeviceMode('tablet')}
-                            title="Tablet"
-                          >
-                            <Tablet size={14} />
-                          </button>
-                          <button
-                            aria-label="Mobile preview"
-                            className={`h-7 w-7 flex items-center justify-center rounded transition-colors ${
-                              deviceMode === 'mobile' 
-                                ? 'text-zinc-400 bg-white/[0.04] ' 
-                                : 'text-zinc-500 hover:text-zinc-400 '
-                            }`}
-                            onClick={() => setDeviceMode('mobile')}
-                            title="Mobile"
-                          >
-                            <FaMobileAlt size={14} />
-                          </button>
-                        </div>
                       </div>
                     </div>
                   )}
@@ -3228,7 +3244,7 @@ const persistProjectPreferences = useCallback(
                     <button
                       type="button"
                       onClick={() => setShowHistoryPanel(prev => !prev)}
-                      className={`h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
+                      className={`h-7 w-7 flex items-center justify-center rounded-lg transition-colors ${
                         showHistoryPanel
                           ? 'bg-zinc-800 text-white'
                           : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
@@ -3358,7 +3374,7 @@ const persistProjectPreferences = useCallback(
                   <a
                     href={`${API_BASE}/api/projects/${projectId}/export`}
                     download
-                    className="h-9 w-9 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
+                    className="h-7 w-7 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
                     title="Download project as ZIP"
                   >
                     <Download size={15} />
@@ -3367,7 +3383,7 @@ const persistProjectPreferences = useCallback(
                   {/* Settings Button */}
                   <button 
                     onClick={() => setShowGlobalSettings(true)}
-                    className="h-9 w-9 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
+                    className="h-7 w-7 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
                     title="Settings"
                   >
                     <FaCog size={16} />
@@ -3376,10 +3392,10 @@ const persistProjectPreferences = useCallback(
                   {/* Stop Button */}
                   {showPreview && previewUrl && (
                     <button 
-                      className="h-9 px-3 bg-red-500 hover:bg-red-600 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+                      className="flex h-7 items-center gap-1.5 rounded-lg bg-red-500/90 px-2.5 text-xs font-medium text-white transition-colors hover:bg-red-500"
                       onClick={stop}
                     >
-                      <FaStop size={12} />
+                      <FaStop size={10} />
                       Stop
                     </button>
                   )}
@@ -3388,10 +3404,10 @@ const persistProjectPreferences = useCallback(
                   {showPreview && previewUrl && (
                     <div className="relative">
                     <button
-                      className="h-9 flex items-center gap-2 px-3 bg-[#050507]/60 text-white rounded-lg text-sm font-medium transition-colors hover:bg-white/[0.08] border border-black/10 shadow-sm"
+                      className="flex h-7 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-2.5 text-xs font-medium text-white transition-colors hover:bg-white/[0.10]"
                       onClick={() => setShowPublishPanel(true)}
                     >
-                      <FaRocket size={14} />
+                      <FaRocket size={12} />
                       Publish
                       {deploymentStatus === 'deploying' && (
                         <span className="ml-2 inline-block w-2 h-2 rounded-full bg-zinc-400"></span>
@@ -3563,7 +3579,7 @@ const persistProjectPreferences = useCallback(
               </div>
               
               {/* Content Area */}
-              <div className="flex-1 relative bg-[#050507]/30 overflow-hidden">
+              <div className="relative min-h-0 flex-1 overflow-hidden">
                 <AnimatePresence initial={false}>
                   {showPreview ? (
                   <MotionDiv
@@ -3743,8 +3759,8 @@ const persistProjectPreferences = useCallback(
                         className="text-center"
                       >
                         {/* EXELYN AI Symbol with loading spinner */}
-                        <div className="w-40 h-40 mx-auto mb-6 relative">
-                          <div 
+                        <div className="relative mx-auto mb-4 h-20 w-20">
+                          <div
                             className="w-full h-full"
                             style={{
                               backgroundColor: activeBrandColor,
@@ -3753,11 +3769,10 @@ const persistProjectPreferences = useCallback(
                               opacity: 0.9
                             }}
                           />
-                          
                           {/* Loading spinner in center */}
                           <div className="absolute inset-0 flex items-center justify-center">
-                            <div 
-                              className="w-14 h-14 border-4 rounded-full animate-spin"
+                            <div
+                              className="h-8 w-8 animate-spin rounded-full border-2"
                               style={{
                                 borderTopColor: 'transparent',
                                 borderRightColor: activeBrandColor,
@@ -3767,13 +3782,11 @@ const persistProjectPreferences = useCallback(
                             />
                           </div>
                         </div>
-                        
                         {/* Content */}
-                        <h3 className="text-xl font-semibold text-zinc-100 mb-3">
+                        <h3 className="mb-1.5 text-sm font-medium text-zinc-100">
                           Starting Preview Server
                         </h3>
-                        
-                        <div className="flex items-center justify-center gap-1 text-zinc-400 ">
+                        <div className="flex items-center justify-center gap-1 text-xs text-zinc-400">
                           <span>{previewInitializationMessage}</span>
                           <MotionDiv
                             className="flex gap-1 ml-2"
