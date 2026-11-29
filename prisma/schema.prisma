@@ -64,13 +64,13 @@ model UserSettings {
   defaultCli   String @default("claude") @map("default_cli")
   settingsJson String @default("{}") @map("settings_json")
 
-  // BYOK. Empty => use server LLM_API_KEY + quota.
+  // BYOK. Empty => use the server OPENROUTER_API_KEY + daily quota.
   llmProvider  String? @map("llm_provider")
   llmBaseUrl   String? @map("llm_base_url")
   llmModel     String? @map("llm_model")
   llmApiKeyEnc String? @map("llm_api_key_enc")
 
-  quotaTokens Int @default(200000) @map("quota_tokens")
+  quotaTokens Int @default(230000) @map("quota_tokens")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

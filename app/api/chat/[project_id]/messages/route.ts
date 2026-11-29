@@ -8,6 +8,7 @@ import { getMessagesByProjectId, createMessage, deleteMessagesByProjectId, getMe
 import type { CreateMessageInput } from '@/types/backend';
 import { serializeMessages, serializeMessage } from '@/lib/serializers/chat';
 import { requireProjectAccess } from '@/lib/auth/guards';
+import { prisma } from '@/lib/db/client';
 
 interface RouteContext {
   params: Promise<{ project_id: string }>;
@@ -159,6 +160,12 @@ export async function DELETE(
       searchParams.get('conversationId') ?? searchParams.get('conversation_id') ?? undefined;
 
     const deleted = await deleteMessagesByProjectId(project_id, conversationId || undefined);
+
+    if (!conversationId) {
+      // Realtime events replay on reconnect; clear them with the history so
+      // deleted messages cannot reappear in the chat.
+      await prisma.realtimeEvent.deleteMany({ where: { projectId: project_id } }).catch(() => undefined);
+    }
 
     return NextResponse.json({
       success: true,

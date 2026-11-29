@@ -6,6 +6,7 @@ import type { Workspace } from '@/lib/workspace';
 import { buildLanguageModel } from '@/lib/llm/model';
 import { resolveUserLlmConfig } from '@/lib/services/settings';
 import { assertQuota, recordUsage } from '@/lib/services/usage';
+import { recordModelRequest, recordModelResult, resolveModelCandidates } from '@/lib/llm/openrouter';
 import { createMessage } from '@/lib/services/message';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
@@ -115,71 +116,110 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const config = await resolveUserLlmConfig(userId, cliSource);
     if (!config) {
       throw new Error(
-        'No LLM is configured. Ask the administrator to set LLM_API_KEY, or add your own API key in Settings.',
+        'No OpenRouter key is configured. Ask the administrator to set OPENROUTER_API_KEY, or add your own OpenRouter key in Settings.',
       );
     }
 
-    await assertQuota(userId, config.quotaTokens, config.source);
-    const resolved = buildLanguageModel(config, requestedModel);
+    await assertQuota(userId, config.source);
 
-    publishStatus(projectId, requestId, 'running', `Using ${resolved.provider}/${resolved.modelId}`);
+    const candidates = await resolveModelCandidates(requestedModel);
+    if (candidates.length === 0) {
+      throw new Error('No OpenRouter models are available right now. Please try again shortly.');
+    }
 
     let finishSummary: string | null = null;
-    const tools = createAgentTools(workspace, {
-      onToolStart: (name) => {
-        publishStatus(projectId, requestId, 'running', `Running ${name}…`);
-      },
-      onToolFinish: (name, output, isError) => {
-        if (name === 'finish' && !isError) {
-          finishSummary = output.trim() || null;
-        }
-        if (isError) {
-          publishStatus(projectId, requestId, 'running', `Tool failed: ${output.slice(0, 200)}`);
-        }
-      },
-    });
-
-    const result = streamText({
-      model: resolved.model,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: buildUserContent(instruction, images) as never }],
-      tools,
-      stopWhen: [stepCountIs(30), hasToolCall('finish')],
-      temperature: 0.2,
-    });
-
     let text = '';
-    let lastPublished = 0;
-    const publishStreaming = (force = false) => {
-      const now = Date.now();
-      if (!force && now - lastPublished < 500) return;
-      lastPublished = now;
-      streamManager.publish(projectId, {
-        type: 'message',
-        data: createRealtimeMessage({
-          id: assistantMessageId,
-          projectId,
-          role: 'assistant',
-          messageType: 'chat',
-          content: text,
-          conversationId: conversationId ?? null,
-          cliSource,
-          requestId,
-          isStreaming: !force,
-          isFinal: force,
-        }),
-      });
-    };
+    let resolvedModelId = candidates[0].id;
+    let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
+    let lastError: unknown = null;
 
-    for await (const delta of result.textStream) {
-      text += delta;
-      publishStreaming();
+    const maxAttempts = Math.min(candidates.length, 4);
+    for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
+      const candidate = candidates[attemptIndex];
+      const attemptStartedAt = Date.now();
+      resolvedModelId = candidate.id;
+      finishSummary = null;
+
+      const tools = createAgentTools(workspace, {
+        onToolStart: (name) => {
+          publishStatus(projectId, requestId, 'running', `Running ${name}…`);
+        },
+        onToolFinish: (name, output, isError) => {
+          if (name === 'finish' && !isError) {
+            finishSummary = output.trim() || null;
+          }
+          if (isError) {
+            publishStatus(projectId, requestId, 'running', `Tool failed: ${output.slice(0, 200)}`);
+          }
+        },
+      });
+
+      try {
+        recordModelRequest(candidate.id);
+        publishStatus(projectId, requestId, 'running', `Using OpenRouter · ${candidate.name}`);
+        const resolved = buildLanguageModel(config, candidate.id, (info) => {
+          recordModelResult(candidate.id, { ok: info.status < 400, ...info });
+        });
+
+        const attempt = streamText({
+          model: resolved.model,
+          system: SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: buildUserContent(instruction, images) as never }],
+          tools,
+          stopWhen: [stepCountIs(30), hasToolCall('finish')],
+          temperature: 0.2,
+        });
+
+        text = '';
+        let lastPublished = 0;
+        const publishStreaming = (force = false) => {
+          const now = Date.now();
+          if (!force && now - lastPublished < 500) return;
+          lastPublished = now;
+          streamManager.publish(projectId, {
+            type: 'message',
+            data: createRealtimeMessage({
+              id: assistantMessageId,
+              projectId,
+              role: 'assistant',
+              messageType: 'chat',
+              content: text,
+              conversationId: conversationId ?? null,
+              cliSource: 'openrouter',
+              requestId,
+              isStreaming: !force,
+              isFinal: force,
+            }),
+          });
+        };
+
+        for await (const delta of attempt.textStream) {
+          text += delta;
+          publishStreaming();
+        }
+
+        usagePromise = attempt.usage;
+        recordModelResult(candidate.id, { ok: true, latencyMs: Date.now() - attemptStartedAt });
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        text = '';
+        recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
+        if (attemptIndex < maxAttempts - 1) {
+          publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');
+        }
+      }
+    }
+
+    if (lastError) {
+      throw lastError instanceof Error ? lastError : new Error('All OpenRouter models failed. Please try again.');
     }
 
     let inputTokens = 0;
     let outputTokens = 0;
     try {
-      const usage = await result.usage;
+      const usage = usagePromise ? await usagePromise : undefined;
       inputTokens = usage?.inputTokens ?? 0;
       outputTokens = usage?.outputTokens ?? 0;
     } catch {
@@ -209,8 +249,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         isFinal: true,
         isStreaming: false,
         metadata: {
-          provider: resolved.provider,
-          model: resolved.modelId,
+          provider: 'openrouter',
+          model: resolvedModelId,
           durationMs: Date.now() - startedAt,
         },
       }),

@@ -12,6 +12,9 @@ import { SiTypescript, SiGo, SiRuby, SiSvelte, SiJson, SiYaml, SiCplusplus } fro
 import { VscJson } from 'react-icons/vsc';
 import ChatLog from '@/components/chat/ChatLog';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
+import QuotaBadge from '@/components/chat/QuotaBadge';
+import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
+import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
@@ -36,13 +39,13 @@ const ProjectSettings = dynamic(
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
 
-const CLI_LABELS = ACTIVE_CLI_NAME_MAP;
+const OPENROUTER_CLI = 'openrouter';
+const DEFAULT_MODEL = AUTO_FREE_MODEL_ID;
 
-const CLI_ORDER = ACTIVE_CLI_IDS;
+const sanitizeCli = (_cli?: string | null) => OPENROUTER_CLI;
 
-const sanitizeCli = (cli?: string | null) => sanitizeActiveCli(cli, DEFAULT_ACTIVE_CLI);
-
-const sanitizeModel = (cli: string, model?: string | null) => normalizeModelForCli(cli, model, DEFAULT_ACTIVE_CLI);
+const sanitizeModel = (_cli: string, model?: string | null) =>
+  model && model.trim().length > 0 ? model.trim() : DEFAULT_MODEL;
 
 // Function to convert hex to CSS filter for tinting white images
 // Since the original image is white (#FFFFFF), we can apply filters more accurately
@@ -337,8 +340,8 @@ export default function ChatPage() {
     }
     return '';
   });
-  const [preferredCli, setPreferredCli] = useState<ActiveCliId>(DEFAULT_ACTIVE_CLI);
-  const [selectedModel, setSelectedModel] = useState<string>(getDefaultModelForCli(DEFAULT_ACTIVE_CLI));
+  const [preferredCli, setPreferredCli] = useState<string>(OPENROUTER_CLI);
+  const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL);
   const [usingGlobalDefaults, setUsingGlobalDefaults] = useState<boolean>(true);
   const [thinkingMode, setThinkingMode] = useState<boolean>(false);
   const [isUpdatingModel, setIsUpdatingModel] = useState<boolean>(false);
@@ -350,35 +353,45 @@ export default function ChatPage() {
   const editedContentRef = useRef<string>('');
   const [isFileUpdating, setIsFileUpdating] = useState(false);
   const activeBrandColor = '#FFFFFF';
-  const modelOptions = useMemo(
-    () => buildModelOptions(cliStatuses, { cli: preferredCli, model: selectedModel }),
-    [cliStatuses, preferredCli, selectedModel],
+  const { models: openRouterModels } = useOpenRouterModels();
+  const modelOptions = useMemo<ModelOption[]>(
+    () => [
+      {
+        id: AUTO_FREE_MODEL_ID,
+        name: 'OpenRouter Auto-Free',
+        cli: OPENROUTER_CLI,
+        cliName: 'OpenRouter',
+        available: true,
+      },
+      ...openRouterModels.map(model => ({
+        id: model.id,
+        name: model.name,
+        cli: OPENROUTER_CLI,
+        cliName: 'OpenRouter',
+        available: true,
+      })),
+    ],
+    [openRouterModels],
   );
   const cliOptions = useMemo(
-    () => CLI_ORDER.map(cli => ({
-      id: cli,
-      name: CLI_LABELS[cli] || cli,
-      available: Boolean(cliStatuses[cli]?.available && cliStatuses[cli]?.configured)
-    })),
-    [cliStatuses]
+    () => [{ id: OPENROUTER_CLI, name: 'OpenRouter', available: true }],
+    [],
   );
 
-  const updatePreferredCli = useCallback((cli: string) => {
-    const sanitized = sanitizeCli(cli);
-    setPreferredCli(sanitized);
+  const updatePreferredCli = useCallback((_cli: string) => {
+    setPreferredCli(OPENROUTER_CLI);
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('selectedAssistant', sanitized);
+      sessionStorage.setItem('selectedAssistant', OPENROUTER_CLI);
     }
   }, []);
 
-  const updateSelectedModel = useCallback((model: string, cliOverride?: string) => {
-    const effectiveCli = cliOverride ? sanitizeCli(cliOverride) : preferredCli;
-    const sanitized = sanitizeModel(effectiveCli, model);
+  const updateSelectedModel = useCallback((model: string, _cliOverride?: string) => {
+    const sanitized = sanitizeModel(OPENROUTER_CLI, model);
     setSelectedModel(sanitized);
     if (typeof window !== 'undefined') {
       sessionStorage.setItem('selectedModel', sanitized);
     }
-  }, [preferredCli]);
+  }, []);
 
   useEffect(() => {
     previewUrlRef.current = previewUrl;
@@ -591,24 +604,6 @@ const persistProjectPreferences = useCallback(
 
         await persistProjectPreferences(preferenceChanges);
 
-        const cliLabel = CLI_LABELS[targetCli] || targetCli;
-        const modelLabel = getModelDisplayName(targetCli, sanitizedModelId);
-        try {
-          await fetch(`${API_BASE}/api/chat/${projectId}/messages`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              content: `Switched to ${cliLabel} (${modelLabel})`,
-              role: 'system',
-              message_type: 'info',
-              cli_source: targetCli,
-              conversation_id: conversationId || undefined,
-            }),
-          });
-        } catch (messageError) {
-          console.warn('Failed to record model switch message:', messageError);
-        }
-
         loadCliStatuses();
       } catch (error) {
         console.error('Failed to update model preference:', error);
@@ -619,66 +614,24 @@ const persistProjectPreferences = useCallback(
         setIsUpdatingModel(false);
       }
     },
-    [projectId, preferredCli, selectedModel, conversationId, loadCliStatuses, persistProjectPreferences, updatePreferredCli, updateSelectedModel]
+    [projectId, preferredCli, selectedModel, loadCliStatuses, persistProjectPreferences, updatePreferredCli, updateSelectedModel]
   );
 
   useEffect(() => {
     loadCliStatuses();
   }, [loadCliStatuses]);
 
-  const handleCliChange = useCallback(
-    async (cliId: string) => {
-      if (!projectId) return;
-      if (cliId === preferredCli) return;
-
-      setUsingGlobalDefaults(false);
-
-      const candidateModels = modelOptions.filter(option => option.cli === cliId);
-      const fallbackOption =
-        candidateModels.find(option => option.id === selectedModel && option.available) ||
-        candidateModels.find(option => option.available) ||
-        candidateModels[0];
-
-      if (fallbackOption) {
-        await handleModelChange(fallbackOption, { overrideCli: cliId });
-        return;
-      }
-
-      const previousCli = preferredCli;
-      const previousModel = selectedModel;
-      setIsUpdatingModel(true);
-
-      try {
-        updatePreferredCli(cliId);
-        const defaultModel = getDefaultModelForCli(cliId);
-        updateSelectedModel(defaultModel, cliId);
-        await persistProjectPreferences({ preferredCli: cliId, selectedModel: defaultModel });
-        loadCliStatuses();
-      } catch (error) {
-        console.error('Failed to update CLI preference:', error);
-        updatePreferredCli(previousCli);
-        updateSelectedModel(previousModel, previousCli);
-        alert('Failed to update assistant profile. Please try again.');
-      } finally {
-        setIsUpdatingModel(false);
-      }
-    },
-    [projectId, preferredCli, selectedModel, modelOptions, handleModelChange, loadCliStatuses, persistProjectPreferences, updatePreferredCli, updateSelectedModel]
-  );
+  const handleCliChange = useCallback(async (_cliId: string) => {
+    // OpenRouter is the only provider; the selector stays fixed.
+    setPreferredCli(OPENROUTER_CLI);
+  }, []);
 
   useEffect(() => {
     if (!modelOptions.length) return;
-    const hasSelected = modelOptions.some(option => option.cli === preferredCli && option.id === selectedModel);
-    if (!hasSelected) {
-      const fallbackOption = modelOptions.find(option => option.cli === preferredCli && option.available)
-        || modelOptions.find(option => option.cli === preferredCli)
-        || modelOptions.find(option => option.available)
-        || modelOptions[0];
-      if (fallbackOption) {
-        void handleModelChange(fallbackOption);
-      }
+    if (!modelOptions.some(option => option.id === selectedModel)) {
+      updateSelectedModel(modelOptions[0].id);
     }
-  }, [modelOptions, preferredCli, selectedModel, handleModelChange]);
+  }, [modelOptions, selectedModel, updateSelectedModel]);
 
   const loadDeployStatus = useCallback(async () => {
     try {
@@ -1630,7 +1583,7 @@ const persistProjectPreferences = useCallback(
             if (cliSettings?.model) {
               updateSelectedModel(cliSettings.model, cliToUse);
             } else {
-              updateSelectedModel(getDefaultModelForCli(cliToUse), cliToUse);
+              updateSelectedModel(DEFAULT_MODEL, cliToUse);
             }
           }
         } else {
@@ -1640,7 +1593,7 @@ const persistProjectPreferences = useCallback(
             if (!hasCliSet) updatePreferredCli(settings.preferred_cli || settings.default_cli || DEFAULT_ACTIVE_CLI);
             if (!hasModelSet) {
               const cli = sanitizeCli(settings.preferred_cli || settings.default_cli || preferredCli || DEFAULT_ACTIVE_CLI);
-              updateSelectedModel(getDefaultModelForCli(cli), cli);
+              updateSelectedModel(DEFAULT_MODEL, cli);
             }
           }
         }
@@ -1650,7 +1603,7 @@ const persistProjectPreferences = useCallback(
       const hasCliSet = projectSettings?.cli || preferredCli;
       const hasModelSet = projectSettings?.model || selectedModel;
       if (!hasCliSet) updatePreferredCli(DEFAULT_ACTIVE_CLI);
-      if (!hasModelSet) updateSelectedModel(getDefaultModelForCli(DEFAULT_ACTIVE_CLI), DEFAULT_ACTIVE_CLI);
+      if (!hasModelSet) updateSelectedModel(DEFAULT_MODEL, DEFAULT_ACTIVE_CLI);
     }
   }, [preferredCli, selectedModel, updatePreferredCli, updateSelectedModel]);
 
@@ -1697,7 +1650,7 @@ const persistProjectPreferences = useCallback(
       if (rawSelectedModel) {
         updateSelectedModel(rawSelectedModel, projectCli);
       } else {
-        updateSelectedModel(getDefaultModelForCli(projectCli), projectCli);
+        updateSelectedModel(DEFAULT_MODEL, projectCli);
       }
 
       const followGlobal = !rawPreferredCli && !rawSelectedModel;
@@ -1724,7 +1677,7 @@ const persistProjectPreferences = useCallback(
 
       const normalizedModel = rawSelectedModel
         ? sanitizeModel(projectCli, rawSelectedModel)
-        : getDefaultModelForCli(projectCli);
+        : DEFAULT_MODEL;
 
       return {
         cli: rawPreferredCli ? projectCli : undefined,
@@ -2829,7 +2782,7 @@ const persistProjectPreferences = useCallback(
     if (modelFromGlobal) {
       updateSelectedModel(modelFromGlobal, cli);
     } else {
-      updateSelectedModel(getDefaultModelForCli(cli), cli);
+      updateSelectedModel(DEFAULT_MODEL, cli);
     }
   }, [globalSettings, usingGlobalDefaults, updatePreferredCli, updateSelectedModel]);
 
@@ -2898,7 +2851,7 @@ const persistProjectPreferences = useCallback(
 
       `}</style>
 
-      <div className="relative flex h-screen overflow-hidden bg-[#050507]">
+      <div className="relative flex h-screen flex-col overflow-hidden bg-[#050507]">
         <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
           <Threads
             color={[1, 1, 1]}
@@ -2919,38 +2872,28 @@ const persistProjectPreferences = useCallback(
             opacity={0.13}
           />
         </div>
-        <div className="fixed top-3 right-4 z-50">
+        <header className="relative z-20 flex h-11 shrink-0 items-center justify-between border-b border-white/10 bg-[#070709]/80 px-3 backdrop-blur-xl">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              onClick={() => router.push('/app')}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+              title="Back to home"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M19 12H5M12 19L5 12L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+            <span className="truncate text-sm font-medium text-zinc-100">{projectName || 'Loading...'}</span>
+          </div>
           <UserMenu />
-        </div>
-        <div className="relative z-10 h-full w-full flex">
+        </header>
+
+        <div className="relative z-10 flex min-h-0 flex-1">
           {/* Left: Chat window */}
           <div
             style={{ width: '30%' }}
-            className="h-full border-r border-white/10 flex flex-col"
+            className="flex h-full flex-col border-r border-white/10 bg-[#070709]"
           >
-            {/* Chat header */}
-            <div className="bg-[#09090B]/55 border-b border-white/10 p-4 h-[73px] flex items-center">
-              <div className="flex items-center gap-3">
-                <button 
-                  onClick={() => router.push('/app')}
-                  className="flex items-center justify-center w-8 h-8 text-zinc-500 hover:text-zinc-400 hover:bg-[#09090B]/70 rounded-full transition-colors"
-                  title="Back to home"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M19 12H5M12 19L5 12L12 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </button>
-                <div>
-                  <h1 className="text-lg font-semibold text-zinc-100 ">{projectName || 'Loading...'}</h1>
-                  {projectDescription && (
-                    <p className="text-sm text-zinc-400 ">
-                      {projectDescription}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-            
             {/* Chat log area */}
             <div className="flex-1 min-h-0">
               <ChatErrorBoundary>
@@ -3001,8 +2944,10 @@ const persistProjectPreferences = useCallback(
               </ChatErrorBoundary>
             </div>
             
-            {/* Simple input area */}
-            <div className="p-4 rounded-bl-2xl">
+            {/* Prompt composer */}
+            <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
+              <QuotaBadge />
+              <div className="mt-1.5">
               <ChatInput
                 onSendMessage={(message, images) => {
                   // Pass images to runAct
@@ -3028,40 +2973,46 @@ const persistProjectPreferences = useCallback(
                 selectedElement={selectedElement}
                 onClearSelectedElement={() => setSelectedElement(null)}
               />
+              </div>
             </div>
           </div>
 
           {/* Right: Preview/Code area */}
-          <div className="h-full flex flex-col bg-[#050507]/60" style={{ width: '70%' }}>
-            {/* Content area */}
-            <div className="flex-1 min-h-0 flex flex-col">
-              {/* Controls Bar */}
-              <div className="bg-[#09090B]/70 border-b border-white/10 px-4 h-[73px] flex items-center justify-between">
+          <div className="h-full min-w-0 p-2" style={{ width: '70%' }}>
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0B0B0E]">
+              {/* Integrated canvas toolbar */}
+              <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-white/10 px-3">
                 <div className="flex items-center gap-3">
-                  {/* Toggle switch */}
-                  <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.06] p-1">
+                  {/* Preview | Code segmented toggle */}
+                  <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
                     <button
-                      className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                        showPreview 
-                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]' 
-                          : 'text-zinc-400 hover:text-zinc-100 '
+                      type="button"
+                      aria-pressed={showPreview}
+                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                        showPreview
+                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                          : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                       onClick={() => setShowPreview(true)}
                     >
-                      <span className="w-4 h-4 flex items-center justify-center"><FaDesktop size={16} /></span>
+                      <FaDesktop size={12} />
+                      <span>Preview</span>
                     </button>
                     <button
-                      className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                        !showPreview 
-                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]' 
-                          : 'text-zinc-400 hover:text-zinc-100 '
+                      type="button"
+                      aria-pressed={!showPreview}
+                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                        !showPreview
+                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                          : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                       onClick={() => setShowPreview(false)}
                     >
-                      <span className="w-4 h-4 flex items-center justify-center"><FaCode size={16} /></span>
+                      <FaCode size={12} />
+                      <span>Code</span>
                     </button>
                   </div>
-                  
+
                   {/* Code View Quick TypeScript Check */}
                   {!showPreview && (
                     <button

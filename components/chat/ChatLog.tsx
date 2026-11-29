@@ -2744,15 +2744,6 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
           </div>
         )}
         
-        {!isLoading && messages.length === 0 && logs.length === 0 && (
-          <div className="flex items-center justify-center h-32 text-zinc-500 text-sm">
-            <div className="text-center">
-              <div className="text-2xl mb-2">💬</div>
-              <p>Start a conversation with your agent</p>
-            </div>
-          </div>
-        )}
-
         {/* Load older messages button */}
         {hasMoreMessages && (
           <div className="mb-4 flex justify-center">

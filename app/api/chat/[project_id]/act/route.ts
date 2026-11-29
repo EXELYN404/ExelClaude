@@ -12,7 +12,7 @@ import { waitUntil } from '@vercel/functions';
 import { requireProjectAccess } from '@/lib/auth/guards';
 import { getProjectById, updateProject, updateProjectActivity } from '@/lib/services/project';
 import { createMessage } from '@/lib/services/message';
-import { getDefaultModelForCli, normalizeModelId } from '@/lib/constants/cliModels';
+import { AUTO_FREE_MODEL_ID } from '@/lib/llm/openrouter';
 import { streamManager } from '@/lib/services/stream';
 import { serializeMessage } from '@/lib/serializers/chat';
 import { upsertUserRequest, markUserRequestAsProcessing } from '@/lib/services/user-requests';
@@ -130,19 +130,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const rawImages = Array.isArray(body.images) ? body.images : [];
     const images = await normalizeImages(project_id, rawImages);
 
-    const cliPreferenceRaw =
-      coerceString(body.cliPreference) ??
-      coerceString((body as Record<string, unknown>).cli_preference) ??
-      project.preferredCli ??
-      'claude';
-    const cliPreference = cliPreferenceRaw.toLowerCase();
+    // OpenRouter is the only provider. Legacy profile ids are ignored.
+    const cliPreference = 'openrouter';
 
-    const selectedModelRaw =
+    const selectedModel =
       coerceString(body.selectedModel) ??
       coerceString((body as Record<string, unknown>).selected_model) ??
       project.selectedModel ??
-      getDefaultModelForCli(cliPreference);
-    const selectedModel = normalizeModelId(cliPreference, selectedModelRaw);
+      AUTO_FREE_MODEL_ID;
 
     let requestId =
       coerceString(body.requestId) ??
