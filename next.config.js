@@ -1,7 +1,12 @@
 /** @type {import('next').NextConfig} */
+const extraDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const nextConfig = {
   devIndicators: false,
-  allowedDevOrigins: ['work-1-fjozxnczpmogrout.prod-runtime.all-hands.dev', 'work-2-fjozxnczpmogrout.prod-runtime.all-hands.dev'],
+  allowedDevOrigins: ['*.prod-runtime.all-hands.dev', '*.all-hands.dev', ...extraDevOrigins],
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
   productionBrowserSourceMaps: false,
