@@ -4,10 +4,14 @@ EXELYN AI (ExelClaude) — Next.js 15 + Supabase + Prisma multi-tenant AI app bu
 
 ## Commands
 
-- Dev server for the sandbox preview: `npx next dev -H 0.0.0.0 -p 12000` (the work-host proxy only forwards ports 12000/12001; port 3000 answers locally but 502s through the proxy).
-- `npm run type-check`, `npm run build`.
-- Local production build without clobbering the running dev server: `NEXT_DIST_DIR=.next-prod npm run build && NEXT_DIST_DIR=.next-prod npx next start -p 3001`.
-- Deploy: `npx -y vercel@latest --prod --yes --token $VERCEL_TOKEN --scope exelynbooks-2481` → live at https://exelyn-ai.vercel.app.
+- `npm run dev:bg` / `dev:status` / `dev:stop` — dev server on port 12000, detached with `setsid` + pidfile (the work-host proxy only forwards 12000/12001; port 3000 answers locally but 502s through the proxy).
+- `npm run doctor` — node, deps, `.env.local` keys, `prisma migrate status`, git, dev server, production probe.
+- `npm run type-check`, `npm run build`; local prod build without clobbering dev: `NEXT_DIST_DIR=.next-prod npm run build`.
+- `npm run test:unit` — no database needed (this is what CI runs); `npm test` — full suite, needs `DATABASE_URL`.
+- `npm run verify` — type-check + test:unit + build.
+- `npm run save` — commit everything and push to `origin/main`; use it before the sandbox can die.
+- `npm run deploy:prod` — Vercel production (needs `VERCEL_TOKEN`, scope `exelynbooks-2481`) → https://exelyn-ai.vercel.app.
+- After a sandbox restart, follow `RECOVERY.md`.
 
 ## Workspace runtime (Live Preview + Terminal)
 

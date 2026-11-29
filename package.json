@@ -1,7 +1,7 @@
 {
   "name": "exelyn-ai",
   "version": "3.0.0",
-  "description": "EXELYN AI \u2014 multi-tenant AI app builder on Vercel + Supabase",
+  "description": "EXELYN AI — multi-tenant AI app builder on Vercel + Supabase",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -18,7 +18,15 @@
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:bg": "bash scripts/dev.sh start",
+    "dev:stop": "bash scripts/dev.sh stop",
+    "dev:status": "bash scripts/dev.sh status",
+    "doctor": "bash scripts/doctor.sh",
+    "save": "bash scripts/save.sh",
+    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/admin.test.ts tests/usage.test.ts",
+    "verify": "npm run type-check && npm run test:unit && npm run build",
+    "deploy:prod": "bash scripts/deploy.sh"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.111",
