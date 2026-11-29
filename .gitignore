@@ -79,3 +79,4 @@ release/
 
 # Agent memory
 .openhands/
+.env*
