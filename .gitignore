@@ -80,3 +80,6 @@ release/
 # Agent memory
 .openhands/
 .env*
+
+# local production builds (NEXT_DIST_DIR)
+.next-prod/

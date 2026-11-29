@@ -2695,7 +2695,10 @@ const persistProjectPreferences = useCallback(
   
   useEffect(() => {
     if (!hasActiveRequests) {
-      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current) {
+      // Only auto-boot from a clean idle runtime: `ready`/`error` mean a boot
+      // already happened for this page, and retrying would spawn a second dev
+      // server (EADDRINUSE) or hammer a broken project.
+      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
         start();
       } else if (previousActiveState.current) {
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
@@ -2718,7 +2721,7 @@ const persistProjectPreferences = useCallback(
     }
 
     previousActiveState.current = hasActiveRequests;
-  }, [hasActiveRequests, previewUrl, isStartingPreview, start, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, refreshPreview, showHistoryPanel, loadHistory]);
+  }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory]);
 
   // Poll for file changes in code view (low frequency & visibility-aware)
   useEffect(() => {

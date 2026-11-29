@@ -52,6 +52,7 @@ class WebContainerManager {
   private shellInput: WritableStreamDefaultWriter<string> | null = null;
   private serverUrl: string | null = null;
   private logSequence = 0;
+  private startPromise: Promise<string> | null = null;
   private logListeners = new Set<Listener<WorkspaceLogLine>>();
   private progressListeners = new Set<Listener<BootProgress>>();
   private urlListeners = new Set<Listener<string>>();
@@ -137,6 +138,15 @@ class WebContainerManager {
   }
 
   async start(files: ProjectFileInput[]): Promise<string> {
+    if (this.serverUrl && this.devProcess) return this.serverUrl;
+    if (this.startPromise) return this.startPromise;
+    this.startPromise = this.runStart(files).finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  private async runStart(files: ProjectFileInput[]): Promise<string> {
     if (!this.supported) {
       throw new Error(
         'This browser cannot run WebContainers. Enable cross-origin isolation (SharedArrayBuffer) or use a Chromium-based browser.',
