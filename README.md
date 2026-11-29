@@ -15,7 +15,7 @@ one.
 | Auth | Supabase Auth with email/password, Google OAuth, and GitHub OAuth (`repo`, `read:user`); encrypted per-user `provider_token` |
 | Database | Supabase Postgres via Prisma (`DATABASE_URL` pooler + `DIRECT_URL` direct) |
 | Agent | Vercel AI SDK tool-calling loop over OpenRouter / Anthropic / OpenAI-compatible HTTP APIs |
-| API keys | Server `LLM_API_KEY` with per-user monthly quota, or per-user BYOK (encrypted) |
+| API keys | Server `LLM_API_KEY` with a per-request usage ledger (no cap), or per-user BYOK (encrypted) |
 | Files | `project_files` in Postgres, mounted into the browser workspace at preview time |
 | Realtime | SSE (`GET /api/chat/:id/stream`) tailing a Postgres event log |
 | Preview | StackBlitz WebContainers in the user's browser (`@webcontainer/api`), served into an iframe |
@@ -73,7 +73,8 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
   sync even when they use different URLs.
 - `DATABASE_URL`, `DIRECT_URL`
 - `ENCRYPTION_KEY`
-- `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `DEFAULT_USER_QUOTA_TOKENS`
+- `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`
+- `ADMIN_USER_IDS`, `ADMIN_EMAILS` (optional): who may read cross-account usage
 - `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (Supabase provider configuration)
 - `NEXT_PUBLIC_APP_URL`
@@ -82,8 +83,8 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
 
 1. `POST /api/chat/:id/act` authenticates the user, stores the user message and
    starts the agent in the background (`waitUntil` on Vercel).
-2. The agent resolves the LLM config: user BYOK key first, then the server key
-   with a monthly quota check.
+2. The agent resolves the LLM config: user BYOK key first, then the server key.
+   Nothing is blocked on quota; each request is appended to the usage ledger.
 3. Tools (`list_files`, `read_file`, `write_file`, `delete_file`, `finish`, and
    `run_command` when a sandbox is available) operate on the project workspace.
 4. Assistant text is persisted and published to `realtime_events`; the browser
@@ -92,7 +93,7 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
    from the GitHub service card (or automatically after a run). A project can
    link an existing repository or create a new one from the GitHub connection modal.
 
-## BYOK and quotas
+## BYOK and usage reporting
 
 Users can paste a provider API key in **Settings → AI Assistant Profiles**. Keys are
 encrypted with AES-256-GCM before they touch Postgres and are only decrypted on
@@ -107,13 +108,24 @@ the server. The CLI selector chooses the default provider mapping:
 | GLM | Z.AI compatible |
 | Gemini | Google AI Studio compatible |
 
-Without a user key, the server key is used and usage is metered against
-`DEFAULT_USER_QUOTA_TOKENS` per calendar month.
+Without a user key, the server key is used. Every model call is written to
+`llm_usage_events` with the model that actually served it, provider-reported
+tokens, and the estimated cost. There is no daily or monthly cap.
+
+**Settings → Usage** (and the chat right panel) shows the signed-in account's
+own requests, tokens, per-model breakdown, and recent activity. The endpoint is
+scoped server-side by the session: `/api/usage/summary` ignores any `userId`
+parameter, so one account can never read another's rows.
+
+Cross-account totals live at `/api/usage/admin/summary` and require the caller to
+be listed in `ADMIN_USER_IDS` or `ADMIN_EMAILS`. With neither set, that route
+stays closed.
 
 ## Verification
 
 ```bash
 npm run type-check
+npm test
 npm run build
 ```
 
