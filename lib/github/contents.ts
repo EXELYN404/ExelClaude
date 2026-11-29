@@ -1,0 +1,248 @@
+import 'server-only';
+
+import { Octokit } from 'octokit';
+import { getGithubToken } from '@/lib/auth/provider-token';
+
+export interface RepoRef {
+  owner: string;
+  repo: string;
+  branch?: string | null;
+}
+
+export interface RepoFile {
+  path: string;
+  content: string;
+}
+
+export class GitHubAuthError extends Error {
+  readonly status = 401;
+  constructor(message = 'GitHub account not connected. Sign in with GitHub again.') {
+    super(message);
+    this.name = 'GitHubAuthError';
+  }
+}
+
+export async function getOctokitForUser(userId: string): Promise<{ octokit: Octokit; login: string | null }> {
+  const auth = await getGithubToken(userId);
+  if (!auth) throw new GitHubAuthError();
+  return { octokit: new Octokit({ auth: auth.token }), login: auth.login };
+}
+
+export async function getAuthenticatedUser(userId: string) {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.users.getAuthenticated();
+  return {
+    login: data.login,
+    name: data.name,
+    email: data.email,
+    avatarUrl: data.avatar_url,
+  };
+}
+
+export async function repositoryExists(userId: string, owner: string, repo: string): Promise<boolean> {
+  const { octokit } = await getOctokitForUser(userId);
+  try {
+    await octokit.rest.repos.get({ owner, repo });
+    return true;
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 404) return false;
+    throw error;
+  }
+}
+
+export async function createRepositoryForUser(
+  userId: string,
+  name: string,
+  options?: { description?: string; isPrivate?: boolean },
+) {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.repos.createForAuthenticatedUser({
+    name,
+    description: options?.description,
+    private: options?.isPrivate ?? true,
+    auto_init: true,
+  });
+  return data;
+}
+
+export async function getRepositoryDetails(userId: string, owner: string, repo: string) {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.repos.get({ owner, repo });
+  return {
+    id: data.id,
+    name: data.name,
+    fullName: data.full_name,
+    owner: data.owner.login,
+    defaultBranch: data.default_branch,
+    htmlUrl: data.html_url,
+    cloneUrl: data.clone_url,
+    private: data.private,
+  };
+}
+
+export async function listRepositoryFiles(
+  userId: string,
+  { owner, repo, branch }: RepoRef,
+): Promise<Array<{ path: string; size: number }>> {
+  const { octokit } = await getOctokitForUser(userId);
+  const ref = branch || (await octokit.rest.repos.get({ owner, repo })).data.default_branch;
+  const { data: tree } = await octokit.rest.git.getTree({
+    owner,
+    repo,
+    tree_sha: ref,
+    recursive: '1',
+  });
+
+  return (tree.tree ?? [])
+    .filter((item) => item.type === 'blob' && item.path)
+    .map((item) => ({ path: item.path as string, size: item.size ?? 0 }));
+}
+
+export async function readRepositoryFile(
+  userId: string,
+  { owner, repo, branch }: RepoRef,
+  path: string,
+): Promise<string | null> {
+  const { octokit } = await getOctokitForUser(userId);
+  try {
+    const { data } = await octokit.rest.repos.getContent({
+      owner,
+      repo,
+      path,
+      ...(branch ? { ref: branch } : {}),
+    });
+
+    if (Array.isArray(data) || data.type !== 'file') return null;
+    return Buffer.from(data.content, data.encoding as BufferEncoding).toString('utf8');
+  } catch (error) {
+    if ((error as { status?: number }).status === 404) return null;
+    throw error;
+  }
+}
+
+const IGNORED_REPO_PREFIXES = [
+  'node_modules/',
+  '.next/',
+  '.git/',
+  '.vercel/',
+  '.turbo/',
+  '.cache/',
+  'data/',
+  'dist/',
+  'build/',
+  'coverage/',
+  '.ssh/',
+  '.aws/',
+];
+
+const IGNORED_FILE_NAMES = new Set([
+  '.DS_Store',
+  '.env',
+  '.npmrc',
+  '.pypirc',
+  '.git-credentials',
+  'id_rsa',
+  'id_ed25519',
+]);
+
+/** Secrets and build output must never reach a user's GitHub repository. */
+export function isIgnoredRepoPath(path: string): boolean {
+  const clean = path.replace(/^\/+/, '');
+  if (IGNORED_REPO_PREFIXES.some((prefix) => clean.startsWith(prefix))) return true;
+
+  const name = clean.split('/').pop() ?? clean;
+  if (IGNORED_FILE_NAMES.has(name) || name.endsWith('.log')) return true;
+  if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example')) return true;
+  if (/\.(pem|key|p12|pfx)$/i.test(name)) return true;
+  if (/^(service-account|firebase-adminsdk).*\.json$/i.test(name)) return true;
+  return false;
+}
+
+export async function commitFiles(
+  userId: string,
+  { owner, repo, branch }: RepoRef,
+  files: RepoFile[],
+  message: string,
+  options?: { deletePaths?: string[] },
+): Promise<string> {
+  const { octokit } = await getOctokitForUser(userId);
+  const targetBranch =
+    branch || (await octokit.rest.repos.get({ owner, repo })).data.default_branch;
+
+  const { data: ref } = await octokit.rest.git.getRef({
+    owner,
+    repo,
+    ref: `heads/${targetBranch}`,
+  });
+  const baseSha = ref.object.sha;
+
+  const { data: baseCommit } = await octokit.rest.git.getCommit({
+    owner,
+    repo,
+    commit_sha: baseSha,
+  });
+
+  const publishable = files.filter((file) => !isIgnoredRepoPath(file.path));
+  const tree = [
+    ...publishable.map((file) => ({
+      path: file.path,
+      mode: '100644' as const,
+      type: 'blob' as const,
+      content: file.content,
+    })),
+    ...(options?.deletePaths ?? []).map((path) => ({
+      path,
+      mode: '100644' as const,
+      type: 'blob' as const,
+      sha: null as unknown as string,
+    })),
+  ];
+
+  const { data: createdTree } = await octokit.rest.git.createTree({
+    owner,
+    repo,
+    base_tree: baseCommit.tree.sha,
+    tree,
+  });
+
+  const { data: commit } = await octokit.rest.git.createCommit({
+    owner,
+    repo,
+    message,
+    tree: createdTree.sha,
+    parents: [baseSha],
+  });
+
+  await octokit.rest.git.updateRef({
+    owner,
+    repo,
+    ref: `heads/${targetBranch}`,
+    sha: commit.sha,
+  });
+
+  return commit.sha;
+}
+
+export async function listBranches(userId: string, owner: string, repo: string) {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.repos.listBranches({ owner, repo, per_page: 100 });
+  return data.map((branch) => branch.name);
+}
+
+export async function createPullRequest(
+  userId: string,
+  { owner, repo }: RepoRef,
+  input: { title: string; head: string; base: string; body?: string },
+) {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.pulls.create({
+    owner,
+    repo,
+    title: input.title,
+    head: input.head,
+    base: input.base,
+    body: input.body,
+  });
+  return { number: data.number, url: data.html_url };
+}
