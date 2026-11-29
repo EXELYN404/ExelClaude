@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  ChartLine,
   Code,
   Coffee,
   Database,
@@ -39,6 +40,7 @@ type IconComponent = ComponentType<LucideProps>;
 
 const wrap = (Icon: IconComponent) => (props: LucideProps) => <Icon {...props} />;
 
+export const FaChartLine = wrap(ChartLine);
 export const FaCode = wrap(Code);
 export const FaDesktop = wrap(Monitor);
 export const FaMobileAlt = wrap(Smartphone);

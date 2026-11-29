@@ -29,6 +29,7 @@ model User {
   projects    Project[]
   settings    UserSettings?
   usage       UserUsage?
+  usageEvents LlmUsageEvent[]
   credentials UserCredential[]
   tokens      ServiceToken[]
 
@@ -64,13 +65,11 @@ model UserSettings {
   defaultCli   String @default("claude") @map("default_cli")
   settingsJson String @default("{}") @map("settings_json")
 
-  // BYOK. Empty => use the server OPENROUTER_API_KEY + daily quota.
+  // BYOK. Empty => use the server OPENROUTER_API_KEY.
   llmProvider  String? @map("llm_provider")
   llmBaseUrl   String? @map("llm_base_url")
   llmModel     String? @map("llm_model")
   llmApiKeyEnc String? @map("llm_api_key_enc")
-
-  quotaTokens Int @default(230000) @map("quota_tokens")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -95,6 +94,34 @@ model UserUsage {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_usage")
+}
+
+/// One row per agent request. Stores the model that actually served it so the
+/// admin dashboard can report real usage and cost instead of the requested model.
+model LlmUsageEvent {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id") @db.Uuid
+  projectId      String?  @map("project_id")
+  requestId      String?  @map("request_id")
+  provider       String   @default("openrouter")
+  requestedModel String?  @map("requested_model")
+  actualModel    String?  @map("actual_model")
+  inputTokens    Int      @default(0) @map("input_tokens")
+  outputTokens   Int      @default(0) @map("output_tokens")
+  totalTokens    Int      @default(0) @map("total_tokens")
+  costUsd        Decimal? @map("cost_usd") @db.Decimal(14, 8)
+  costSource     String   @default("unknown") @map("cost_source")
+  status         String   @default("succeeded")
+  errorCode      String?  @map("error_code")
+  durationMs     Int?     @map("duration_ms")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([actualModel, createdAt])
+  @@map("llm_usage_events")
 }
 
 // ============================================================

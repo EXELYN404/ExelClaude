@@ -6,15 +6,15 @@ import { MotionDiv, MotionH3, MotionP, MotionButton } from '@/lib/motion';
 import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import { FaCode, FaDesktop, FaMobileAlt, FaPlay, FaStop, FaSync, FaCog, FaRocket, FaFolder, FaFolderOpen, FaFile, FaFileCode, FaCss3Alt, FaHtml5, FaJs, FaReact, FaPython, FaDocker, FaGitAlt, FaMarkdown, FaDatabase, FaPhp, FaJava, FaRust, FaVuejs, FaLock, FaHome, FaChevronUp, FaChevronRight, FaChevronDown, FaArrowLeft, FaArrowRight, FaRedo } from 'react-icons/fa';
+import { FaCode, FaDesktop, FaMobileAlt, FaPlay, FaStop, FaSync, FaCog, FaRocket, FaFolder, FaFolderOpen, FaFile, FaFileCode, FaCss3Alt, FaHtml5, FaJs, FaReact, FaPython, FaDocker, FaGitAlt, FaMarkdown, FaDatabase, FaPhp, FaJava, FaRust, FaVuejs, FaLock, FaHome, FaChevronUp, FaChevronRight, FaChevronDown, FaArrowLeft, FaArrowRight, FaRedo, FaChartLine } from 'react-icons/fa';
 import { Tablet, History, Terminal, Download, ExternalLink, MousePointer, FilePlus, FolderPlus, Trash2, Search, Wrench, CheckCircle2, AlertCircle, FileDiff, X } from 'lucide-react';
 import { SiTypescript, SiGo, SiRuby, SiSvelte, SiJson, SiYaml, SiCplusplus } from 'react-icons/si';
 import { VscJson } from 'react-icons/vsc';
 import ChatLog from '@/components/chat/ChatLog';
 import ChatSidebar, { type SettingsTab } from '@/components/chat/ChatSidebar';
 import LiveActivityChip, { type AgentActivity } from '@/components/chat/LiveActivityChip';
+import UsagePanel from '@/components/usage/UsagePanel';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
-import QuotaBadge from '@/components/chat/QuotaBadge';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
@@ -280,6 +280,7 @@ export default function ChatPage() {
   const [isRunning, setIsRunning] = useState(false);
   const [isSseFallbackActive, setIsSseFallbackActive] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
+  const [showUsagePanel, setShowUsagePanel] = useState(false);
   const [deviceMode, setDeviceMode] = useState<'desktop'|'tablet'|'mobile'>('desktop');
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -2964,7 +2965,6 @@ const persistProjectPreferences = useCallback(
             {/* Prompt composer */}
             <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
               <LiveActivityChip activity={agentActivity} visible />
-              <QuotaBadge />
               <div className="mt-1.5">
               <ChatInput
                 onSendMessage={(message, images) => {
@@ -3011,7 +3011,10 @@ const persistProjectPreferences = useCallback(
                           ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                           : 'text-zinc-400 hover:text-zinc-100'
                       }`}
-                      onClick={() => setShowPreview(true)}
+                      onClick={() => {
+                        setShowUsagePanel(false);
+                        setShowPreview(true);
+                      }}
                     >
                       <FaDesktop size={12} />
                       <span>Preview</span>
@@ -3024,10 +3027,26 @@ const persistProjectPreferences = useCallback(
                           ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                           : 'text-zinc-400 hover:text-zinc-100'
                       }`}
-                      onClick={() => setShowPreview(false)}
+                      onClick={() => {
+                        setShowUsagePanel(false);
+                        setShowPreview(false);
+                      }}
                     >
                       <FaCode size={12} />
                       <span>Code</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showUsagePanel}
+                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                        showUsagePanel
+                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                      onClick={() => setShowUsagePanel(true)}
+                    >
+                      <FaChartLine size={12} />
+                      <span>Usage</span>
                     </button>
                   </div>
 
@@ -3548,7 +3567,17 @@ const persistProjectPreferences = useCallback(
               {/* Content Area */}
               <div className="flex-1 relative bg-[#050507]/30 overflow-hidden">
                 <AnimatePresence initial={false}>
-                  {showPreview ? (
+                  {showUsagePanel ? (
+                    <MotionDiv
+                      key="usage"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      style={{ height: '100%' }}
+                    >
+                      <UsagePanel compact />
+                    </MotionDiv>
+                  ) : showPreview ? (
                   <MotionDiv
                     key="preview"
                     initial={{ opacity: 0 }}

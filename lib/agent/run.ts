@@ -5,8 +5,14 @@ import { hasToolCall, stepCountIs, streamText } from 'ai';
 import type { Workspace } from '@/lib/workspace';
 import { buildLanguageModel } from '@/lib/llm/model';
 import { resolveUserLlmConfig } from '@/lib/services/settings';
-import { assertQuota, recordUsage } from '@/lib/services/usage';
-import { recordModelRequest, recordModelResult, resolveModelCandidates } from '@/lib/llm/openrouter';
+import { recordUsageEvent } from '@/lib/services/usage';
+import {
+  backoffForAttempt,
+  decideRotation,
+  recordModelRequest,
+  recordModelResult,
+  resolveModelCandidates,
+} from '@/lib/llm/openrouter';
 import { createMessage } from '@/lib/services/message';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
@@ -111,6 +117,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
+  let attemptedModel: string | null = null;
 
   try {
     const config = await resolveUserLlmConfig(userId, cliSource);
@@ -119,8 +126,6 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         'No OpenRouter key is configured. Ask the administrator to set OPENROUTER_API_KEY, or add your own OpenRouter key in Settings.',
       );
     }
-
-    await assertQuota(userId, config.source);
 
     const candidates = await resolveModelCandidates(requestedModel);
     if (candidates.length === 0) {
@@ -134,11 +139,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let lastError: unknown = null;
 
     const maxAttempts = Math.min(candidates.length, 4);
+    let failureReason: string | null = null;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       const candidate = candidates[attemptIndex];
       const attemptStartedAt = Date.now();
       resolvedModelId = candidate.id;
+      attemptedModel = candidate.id;
       finishSummary = null;
+      let publishedChars = 0;
 
       const tools = createAgentTools(workspace, {
         onToolStart: (name) => {
@@ -195,6 +203,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         for await (const delta of attempt.textStream) {
           text += delta;
+          publishedChars += delta.length;
           publishStreaming();
         }
 
@@ -204,16 +213,35 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         break;
       } catch (error) {
         lastError = error;
-        text = '';
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
-        if (attemptIndex < maxAttempts - 1) {
-          publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');
+
+        // Content already reached the client: switching models now would splice
+        // two different answers into one stream, so fail loudly instead.
+        const decision = decideRotation({
+          contentPublished: publishedChars > 0,
+          attemptsLeft: maxAttempts - attemptIndex - 1,
+          error,
+        });
+        if (!decision.rotate) {
+          failureReason =
+            decision.reason === 'stream-already-started'
+              ? 'The model failed after it had already started answering. Please retry.'
+              : decision.reason === 'permanent-error'
+                ? 'OpenRouter rejected the request. Check the API key and model access, then retry.'
+                : 'Every available free model failed. Please retry in a moment.';
+          break;
         }
+        publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');
+        await new Promise((resolve) => setTimeout(resolve, backoffForAttempt(attemptIndex)));
+        text = '';
       }
     }
 
     if (lastError) {
-      throw lastError instanceof Error ? lastError : new Error('All OpenRouter models failed. Please try again.');
+      throw new Error(
+        failureReason ??
+          (lastError instanceof Error ? lastError.message : 'All OpenRouter models failed. Please try again.'),
+      );
     }
 
     let inputTokens = 0;
@@ -256,7 +284,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       }),
     });
 
-    await recordUsage(userId, inputTokens, outputTokens).catch((error) => {
+    await recordUsageEvent({
+      userId,
+      projectId,
+      requestId,
+      requestedModel: requestedModel ?? null,
+      actualModel: resolvedModelId,
+      inputTokens,
+      outputTokens,
+      status: 'succeeded',
+      durationMs: Date.now() - startedAt,
+    }).catch((error) => {
       console.warn('[Agent] Failed to record usage:', error);
     });
 
@@ -270,6 +308,21 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Agent run failed';
     console.error('[Agent] Run failed:', error);
+
+    await recordUsageEvent({
+      userId,
+      projectId,
+      requestId,
+      requestedModel: requestedModel ?? null,
+      actualModel: attemptedModel,
+      inputTokens: 0,
+      outputTokens: 0,
+      status: 'failed',
+      errorCode: message,
+      durationMs: Date.now() - startedAt,
+    }).catch((usageError) => {
+      console.warn('[Agent] Failed to record failed usage:', usageError);
+    });
 
     try {
       const errorMessage = await createMessage({

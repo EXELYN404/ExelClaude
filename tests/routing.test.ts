@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ROUTING,
+  backoffForAttempt,
+  createHealth,
+  decideRotation,
+  isPermanentError,
+  rankCandidates,
+} from '@/lib/llm/routing';
+
+const NOW = 1_700_000_000_000;
+const model = (id: string) => ({ id });
+
+function healthySet(ids: string[]) {
+  const states = new Map(ids.map((id) => [id, createHealth()]));
+  return (id: string) => {
+    const state = states.get(id);
+    if (!state) throw new Error(`missing health for ${id}`);
+    return state;
+  };
+}
+
+describe('rankCandidates', () => {
+  it('returns free models in a stable order when nothing is throttled', () => {
+    const ids = ['a/free', 'b/free', 'c/free'];
+    const ranked = rankCandidates(ids.map(model), healthySet(ids), null, NOW, 3);
+    expect(ranked.map((entry) => entry.id)).toEqual(ids);
+  });
+
+  it('keeps the requested model first while it is healthy', () => {
+    const ids = ['a/free', 'b/free', 'c/free'];
+    const healthOf = healthySet(ids);
+    healthOf('c/free').timestamps.push(NOW - 1000);
+    const ranked = rankCandidates(ids.map(model), healthOf, 'c/free', NOW, 3);
+    expect(ranked[0].id).toBe('c/free');
+  });
+
+  it('drops a model that is inside its rate-limit cooldown when others are healthy', () => {
+    const ids = ['a/free', 'b/free'];
+    const healthOf = healthySet(ids);
+    healthOf('a/free').lastFailureAt = NOW - 1_000;
+    const ranked = rankCandidates(ids.map(model), healthOf, null, NOW, 2);
+    expect(ranked.map((entry) => entry.id)).toEqual(['b/free']);
+  });
+
+  it('skips a model that exhausted its per-window request budget', () => {
+    const ids = ['a/free', 'b/free'];
+    const healthOf = healthySet(ids);
+    healthOf('a/free').timestamps = Array.from({ length: ROUTING.maxRequestsPerWindow }, () => NOW - 500);
+    const ranked = rankCandidates(ids.map(model), healthOf, null, NOW, 2);
+    expect(ranked[0].id).toBe('b/free');
+  });
+
+  it('still returns candidates when every model is cooling down', () => {
+    const ids = ['a/free', 'b/free'];
+    const healthOf = healthySet(ids);
+    for (const id of ids) healthOf(id).lastFailureAt = NOW - 100;
+    const ranked = rankCandidates(ids.map(model), healthOf, null, NOW, 2);
+    expect(ranked).toHaveLength(2);
+  });
+});
+
+describe('isPermanentError', () => {
+  it('treats auth and invalid-request statuses as permanent', () => {
+    expect(isPermanentError({ status: 401 })).toBe(true);
+    expect(isPermanentError({ status: 403 })).toBe(true);
+    expect(isPermanentError({ status: 400 })).toBe(true);
+    expect(isPermanentError(new Error('Invalid API key provided'))).toBe(true);
+  });
+
+  it('treats rate limits, timeouts and 5xx as retryable', () => {
+    expect(isPermanentError({ status: 429 })).toBe(false);
+    expect(isPermanentError({ status: 503 })).toBe(false);
+    expect(isPermanentError(new Error('OpenRouter sent no data within 30000ms'))).toBe(false);
+    expect(isPermanentError(new Error('fetch failed'))).toBe(false);
+  });
+});
+
+describe('decideRotation', () => {
+  it('rotates to the next model after a 429 with no content streamed', () => {
+    expect(decideRotation({ contentPublished: false, attemptsLeft: 2, error: { status: 429 } })).toEqual({
+      rotate: true,
+      reason: 'retryable-error',
+    });
+  });
+
+  it('never rotates once content reached the client', () => {
+    expect(decideRotation({ contentPublished: true, attemptsLeft: 2, error: { status: 429 } })).toEqual({
+      rotate: false,
+      reason: 'stream-already-started',
+    });
+  });
+
+  it('never retries a permanent error', () => {
+    expect(decideRotation({ contentPublished: false, attemptsLeft: 3, error: { status: 401 } })).toEqual({
+      rotate: false,
+      reason: 'permanent-error',
+    });
+  });
+
+  it('stops when the attempt budget is exhausted', () => {
+    expect(decideRotation({ contentPublished: false, attemptsLeft: 0, error: { status: 500 } })).toEqual({
+      rotate: false,
+      reason: 'no-attempts-left',
+    });
+  });
+});
+
+describe('backoffForAttempt', () => {
+  it('grows with the attempt index but stays bounded', () => {
+    expect(backoffForAttempt(0)).toBe(ROUTING.retryBackoffMs);
+    expect(backoffForAttempt(1)).toBeGreaterThan(backoffForAttempt(0));
+    expect(backoffForAttempt(50)).toBeLessThanOrEqual(2_000);
+  });
+});

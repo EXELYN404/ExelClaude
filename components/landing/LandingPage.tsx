@@ -421,12 +421,14 @@ function ServiceVisual() {
   );
 }
 
-function QuotaVisual() {
+function UsageVisual() {
   return (
     <div className="rounded-xl border border-white/[0.08] bg-black/25 p-3">
-      <div className="flex items-center justify-between text-[10px] text-zinc-500"><span>server quota</span><span className="text-zinc-300">62%</span></div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-        <div className="h-full w-[62%] rounded-full bg-gradient-to-r from-zinc-500 to-white" />
+      <div className="flex items-center justify-between text-[10px] text-zinc-500"><span>tokens today</span><span className="text-zinc-300">128,540</span></div>
+      <div className="mt-2 flex items-end gap-1">
+        {[38, 62, 45, 78, 56, 88, 70].map((height, index) => (
+          <span key={index} className="flex-1 rounded-sm bg-gradient-to-t from-zinc-600 to-white/80" style={{ height: `${height * 0.24}px` }} />
+        ))}
       </div>
       <div className="mt-2 flex items-center gap-1.5 text-[9px] text-zinc-500"><KeyRound size={9} /> encrypted BYOK available</div>
     </div>
@@ -596,8 +598,8 @@ export default function LandingPage() {
               <FeatureCard icon={Database} title="Services, connected" description="Bring Supabase and Vercel into the same workspace. Create projects, sync environment variables, and deploy." className="lg:col-span-2" delay={160}>
                 <ServiceVisual />
               </FeatureCard>
-              <FeatureCard icon={KeyRound} title="Your keys. Your quota." description="Use the server key with a monthly token quota, or bring your own provider key. Credentials are encrypted with AES-256-GCM." className="lg:col-span-3" delay={0}>
-                <QuotaVisual />
+              <FeatureCard icon={KeyRound} title="Your keys. Your usage." description="Use the built-in key or bring your own provider key. Every request is metered with the model that served it. Credentials are encrypted with AES-256-GCM." className="lg:col-span-3" delay={0}>
+                <UsageVisual />
               </FeatureCard>
               <FeatureCard icon={Workflow} title="History that stays useful" description="Every project keeps its chat sessions, generated files, environment variables, assets, and service connections in one place." className="lg:col-span-3" delay={80}>
                 <div className="grid grid-cols-2 gap-2">
@@ -625,7 +627,7 @@ export default function LandingPage() {
                 From a blank prompt to a repository you own.
               </h2>
               <p className="mt-4 max-w-lg text-sm leading-6 text-zinc-400">
-                EXELYN is multi-tenant from the first request. Projects, chat history, encrypted credentials, quotas, and service connections are scoped to your account and protected with Supabase Row Level Security.
+                EXELYN is multi-tenant from the first request. Projects, chat history, encrypted credentials, usage records, and service connections are scoped to your account and protected with Supabase Row Level Security.
               </p>
               <div className="mt-6 space-y-3">
                 {[

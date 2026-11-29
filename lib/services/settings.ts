@@ -2,11 +2,7 @@ import 'server-only';
 
 import { prisma } from '@/lib/db/client';
 import { decrypt, encrypt, isEncrypted } from '@/lib/crypto';
-import {
-  AUTO_FREE_MODEL_ID,
-  DAILY_TOKEN_LIMIT,
-  OPENROUTER_BASE_URL,
-} from '@/lib/llm/openrouter';
+import { AUTO_FREE_MODEL_ID, OPENROUTER_BASE_URL } from '@/lib/llm/openrouter';
 
 export type CLISettings = Record<string, Record<string, unknown>>;
 
@@ -20,8 +16,6 @@ export interface LlmSettings {
   baseUrl: string | null;
   model: string | null;
   hasApiKey: boolean;
-  quotaTokens: number;
-  dailyLimit: number;
   builtInAvailable: boolean;
 }
 
@@ -66,7 +60,6 @@ async function getOrCreateRow(userId: string) {
       llmProvider: 'openrouter',
       llmBaseUrl: OPENROUTER_BASE_URL,
       llmModel: AUTO_FREE_MODEL_ID,
-      quotaTokens: DAILY_TOKEN_LIMIT,
     },
     update: {},
   });
@@ -167,8 +160,6 @@ export async function getUserSettings(userId: string): Promise<UserSettingsRespo
       baseUrl: OPENROUTER_BASE_URL,
       model: row.llmModel || AUTO_FREE_MODEL_ID,
       hasApiKey: Boolean(row.llmApiKeyEnc),
-      quotaTokens: DAILY_TOKEN_LIMIT,
-      dailyLimit: DAILY_TOKEN_LIMIT,
       builtInAvailable: hasBuiltInKey(),
     },
   };
@@ -179,7 +170,6 @@ export interface UpdateLlmSettingsInput {
   baseUrl?: string | null;
   model?: string | null;
   apiKey?: string | null;
-  quotaTokens?: number | null;
 }
 
 export async function updateUserLlmSettings(
@@ -208,8 +198,6 @@ export async function updateUserLlmSettings(
     baseUrl: OPENROUTER_BASE_URL,
     model: row.llmModel || AUTO_FREE_MODEL_ID,
     hasApiKey: Boolean(row.llmApiKeyEnc),
-    quotaTokens: DAILY_TOKEN_LIMIT,
-    dailyLimit: DAILY_TOKEN_LIMIT,
     builtInAvailable: hasBuiltInKey(),
   };
 }
@@ -220,7 +208,6 @@ export interface ResolvedLlmConfig {
   model: string | null;
   apiKey: string;
   source: 'byok' | 'server';
-  quotaTokens: number;
 }
 
 function decryptCandidate(value: unknown): string | null {
@@ -254,7 +241,6 @@ export async function resolveUserLlmConfig(
         model: row.llmModel || AUTO_FREE_MODEL_ID,
         apiKey,
         source: 'byok',
-        quotaTokens: DAILY_TOKEN_LIMIT,
       };
     }
   }
@@ -268,7 +254,6 @@ export async function resolveUserLlmConfig(
     model: row.llmModel || AUTO_FREE_MODEL_ID,
     apiKey: serverKey,
     source: 'server',
-    quotaTokens: DAILY_TOKEN_LIMIT,
   };
 }
 

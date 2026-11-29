@@ -7,14 +7,12 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 interface LlmSettingsState {
   model: string;
   hasApiKey: boolean;
-  dailyLimit: number;
   builtInAvailable: boolean;
 }
 
 interface UsageState {
   totalTokens: number;
-  remainingTokens: number;
-  limitTokens: number;
+  requests: number;
   resetAt: string;
   usingOwnKey: boolean;
 }
@@ -22,7 +20,6 @@ interface UsageState {
 const INITIAL: LlmSettingsState = {
   model: 'openrouter/auto-free',
   hasApiKey: false,
-  dailyLimit: 230000,
   builtInAvailable: false,
 };
 
@@ -51,7 +48,6 @@ export default function LlmSettings() {
         setSettings({
           model: typeof llm?.model === 'string' ? llm.model : INITIAL.model,
           hasApiKey,
-          dailyLimit: typeof llm?.dailyLimit === 'number' ? llm.dailyLimit : INITIAL.dailyLimit,
           builtInAvailable: Boolean(llm?.builtInAvailable),
         });
         setMode(hasApiKey ? 'byok' : 'builtin');
@@ -95,7 +91,7 @@ export default function LlmSettings() {
       setApiKey('');
       setMessage({
         type: 'success',
-        text: keyToSave ? 'Your OpenRouter key is saved. Daily limits no longer apply.' : 'Using the built-in OpenRouter key.',
+        text: keyToSave ? 'Your OpenRouter key is saved.' : 'Using the built-in OpenRouter key.',
       });
       await load();
     } catch (error) {
@@ -106,9 +102,7 @@ export default function LlmSettings() {
   };
 
   const used = usage?.totalTokens ?? 0;
-  const limit = usage?.limitTokens ?? settings.dailyLimit;
-  const remaining = usage?.remainingTokens ?? Math.max(0, limit - used);
-  const usedPct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+  const requests = usage?.requests ?? 0;
   const resetLabel = usage?.resetAt ? new Date(usage.resetAt).toLocaleString() : 'in 24 hours';
 
   return (
@@ -155,21 +149,14 @@ export default function LlmSettings() {
               The server has no built-in OpenRouter key configured. Add one on the server or switch to your own key.
             </div>
           )}
-          <div>
+          <div className="rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2.5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span>Daily token quota</span>
-              <span className={remaining < limit * 0.1 ? 'text-amber-300' : 'text-zinc-300'}>
-                {remaining.toLocaleString()} left of {limit.toLocaleString()}
-              </span>
+              <span>Your usage in the last 24 hours</span>
+              <span className="text-zinc-300">{used.toLocaleString()} tokens</span>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-              <div
-                className={`h-full rounded-full transition-all ${remaining < limit * 0.1 ? 'bg-amber-400' : 'bg-zinc-300'}`}
-                style={{ width: `${Math.max(2, 100 - usedPct)}%` }}
-              />
-            </div>
-            <p className="mt-2 text-[11px] text-zinc-500">
-              {used.toLocaleString()} tokens used today · resets {resetLabel}
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              {requests.toLocaleString()} requests · counters reset {resetLabel}. No daily cap applies; OpenRouter&apos;s
+              own free-tier rate limits still do.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -210,7 +197,7 @@ export default function LlmSettings() {
             </div>
           </label>
           <p className="text-[11px] text-zinc-500">
-            Stored encrypted on the server. Requests use your OpenRouter quota and bypass the 230,000 token daily limit.
+            Stored encrypted on the server. Requests then use your own OpenRouter account and its rate limits.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button

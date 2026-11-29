@@ -13,7 +13,6 @@ export interface ResolvedModel {
   provider: 'openrouter';
   modelId: string;
   source: 'byok' | 'server';
-  quotaTokens: number;
 }
 
 export function buildLanguageModel(
@@ -29,6 +28,5 @@ export function buildLanguageModel(
     provider: 'openrouter',
     modelId: resolvedModelId,
     source: config.source,
-    quotaTokens: config.quotaTokens,
   };
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ComponentType } from 'react';
 import {
+  BarChart3,
   BookOpen,
   Bot,
   Copy,
@@ -42,6 +43,7 @@ export const WORKSPACE_NAVIGATION: SidebarNavItem[] = [
   { id: 'ai-agents', label: 'Models', icon: Bot },
   { id: 'services', label: 'Keys', icon: KeyRound },
   { id: 'general', label: 'Settings', icon: Settings2 },
+  { id: 'usage', label: 'Usage', icon: BarChart3 },
   { id: 'about', label: 'About', icon: BookOpen },
 ];
 

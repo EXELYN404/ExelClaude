@@ -5,29 +5,45 @@ import type { LanguageModel } from 'ai';
 
 import {
   AUTO_FREE_MODEL_ID,
-  DAILY_TOKEN_LIMIT,
   OPENROUTER_BASE_URL,
   OPENROUTER_MODELS_URL,
 } from '@/lib/constants/openrouter';
+import type { ModelPricing } from '@/lib/usage/cost';
+import { parsePricing } from '@/lib/usage/cost';
+import {
+  ROUTING,
+  backoffForAttempt,
+  createHealth,
+  decideRotation,
+  healthScore,
+  isHealthy,
+  isPermanentError,
+  rankCandidates,
+  type CandidateHealth,
+} from '@/lib/llm/routing';
 
-export { AUTO_FREE_MODEL_ID, DAILY_TOKEN_LIMIT, OPENROUTER_BASE_URL, OPENROUTER_MODELS_URL };
+export { AUTO_FREE_MODEL_ID, OPENROUTER_BASE_URL, OPENROUTER_MODELS_URL };
+export { ROUTING, backoffForAttempt, decideRotation, isPermanentError };
 
 export interface FreeModel {
   id: string;
   name: string;
   contextLength: number | null;
+  pricing: ModelPricing | null;
 }
 
 /**
  * Small offline fallback used only when the OpenRouter models endpoint cannot be
  * reached. The live catalog always takes precedence.
  */
+const FREE_PRICING: ModelPricing = { prompt: 0, completion: 0 };
+
 const FALLBACK_FREE_MODELS: FreeModel[] = [
-  { id: 'deepseek/deepseek-chat-v3-0324:free', name: 'DeepSeek V3 (free)', contextLength: 163840 },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (free)', contextLength: 131072 },
-  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (free)', contextLength: 1048576 },
-  { id: 'qwen/qwen-2.5-72b-instruct:free', name: 'Qwen 2.5 72B Instruct (free)', contextLength: 32768 },
-  { id: 'mistralai/mistral-small-3.2-24b-instruct:free', name: 'Mistral Small 3.2 24B (free)', contextLength: 131072 },
+  { id: 'deepseek/deepseek-chat-v3-0324:free', name: 'DeepSeek V3 (free)', contextLength: 163840, pricing: FREE_PRICING },
+  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (free)', contextLength: 131072, pricing: FREE_PRICING },
+  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (free)', contextLength: 1048576, pricing: FREE_PRICING },
+  { id: 'qwen/qwen-2.5-72b-instruct:free', name: 'Qwen 2.5 72B Instruct (free)', contextLength: 32768, pricing: FREE_PRICING },
+  { id: 'mistralai/mistral-small-3.2-24b-instruct:free', name: 'Mistral Small 3.2 24B (free)', contextLength: 131072, pricing: FREE_PRICING },
 ];
 
 const CATALOG_TTL_MS = 10 * 60 * 1000;
@@ -55,8 +71,6 @@ function normalizeModel(raw: unknown): FreeModel | null {
     record.pricing && typeof record.pricing === 'object'
       ? (record.pricing as Record<string, unknown>)
       : undefined;
-  if (!isFreeModel(id, pricing)) return null;
-
   const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : id;
   const contextLength =
     typeof record.context_length === 'number'
@@ -67,14 +81,14 @@ function normalizeModel(raw: unknown): FreeModel | null {
       ? ((record.top_provider as Record<string, unknown>).context_length as number)
       : null;
 
-  return { id, name, contextLength };
+  return { id, name, contextLength, pricing: parsePricing(pricing) };
 }
 
 /**
- * Fetch every currently free OpenRouter model. Results are cached for ten
- * minutes so the chat UI can refresh aggressively without hammering the API.
+ * Fetch the full OpenRouter catalog. Cached for ten minutes so the chat UI can
+ * refresh aggressively without hammering the API, and reused for pricing lookups.
  */
-export async function getFreeModels(force = false): Promise<FreeModel[]> {
+async function fetchCatalog(force = false): Promise<FreeModel[]> {
   if (!force && catalogCache && Date.now() - catalogCache.fetchedAt < CATALOG_TTL_MS) {
     return catalogCache.models;
   }
@@ -98,24 +112,27 @@ export async function getFreeModels(force = false): Promise<FreeModel[]> {
       return models;
     }
   } catch (error) {
-    console.warn('[OpenRouter] Failed to fetch free models:', error);
+    console.warn('[OpenRouter] Failed to fetch models:', error);
   }
 
   return catalogCache?.models ?? FALLBACK_FREE_MODELS;
 }
 
+/** Every currently free OpenRouter model. */
+export async function getFreeModels(force = false): Promise<FreeModel[]> {
+  const catalog = await fetchCatalog(force);
+  return catalog.filter((model) => isFreeModel(model.id, model.pricing ? { prompt: model.pricing.prompt, completion: model.pricing.completion } : undefined));
+}
+
+/** Advertised pricing for a model, used for cost estimation only. */
+export async function getModelPricing(modelId: string): Promise<ModelPricing | null> {
+  const catalog = await fetchCatalog();
+  return catalog.find((model) => model.id === modelId)?.pricing ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Proactive anti-rate-limit router
 // ---------------------------------------------------------------------------
-
-interface ModelHealth {
-  timestamps: number[];
-  failures: number;
-  lastFailureAt: number;
-  latencyMs: number;
-  remaining: number | null;
-  resetAt: number | null;
-}
 
 export interface ModelHeaderInfo {
   remaining: number | null;
@@ -124,27 +141,12 @@ export interface ModelHeaderInfo {
   status: number;
 }
 
-const WINDOW_MS = 60_000;
-// Conservative per-model request budget: rotate long before OpenRouter's own
-// free-tier ceiling so the user never sees a 429.
-const MAX_REQUESTS_PER_WINDOW = 6;
-const MAX_LATENCY_MS = 9_000;
-const COOLDOWN_MS = 45_000;
-const SAFETY_REMAINING = 2;
+const health = new Map<string, CandidateHealth>();
 
-const health = new Map<string, ModelHealth>();
-
-function getHealth(modelId: string): ModelHealth {
+function getHealth(modelId: string): CandidateHealth {
   const existing = health.get(modelId);
   if (existing) return existing;
-  const created: ModelHealth = {
-    timestamps: [],
-    failures: 0,
-    lastFailureAt: 0,
-    latencyMs: 0,
-    remaining: null,
-    resetAt: null,
-  };
+  const created = createHealth();
   health.set(modelId, created);
   return created;
 }
@@ -189,35 +191,6 @@ export function recordModelResult(
   }
 }
 
-function isHealthy(modelId: string, now: number): boolean {
-  const state = getHealth(modelId);
-  state.timestamps = state.timestamps.filter((timestamp) => now - timestamp < WINDOW_MS);
-
-  if (state.timestamps.length >= MAX_REQUESTS_PER_WINDOW) return false;
-  if (state.latencyMs > MAX_LATENCY_MS) return false;
-  if (state.lastFailureAt && now - state.lastFailureAt < COOLDOWN_MS) return false;
-  if (state.remaining !== null && state.remaining <= SAFETY_REMAINING) {
-    // Only stay blocked while the advertised window is still open; once it has
-    // reset the model is usable again.
-    if (!state.resetAt || state.resetAt > now) return false;
-    state.remaining = null;
-    state.resetAt = null;
-  }
-  return true;
-}
-
-function healthScore(modelId: string, now: number): number {
-  const state = getHealth(modelId);
-  const recent = state.timestamps.filter((timestamp) => now - timestamp < WINDOW_MS).length;
-  let score = recent * 100;
-  score += state.failures * 500;
-  score += Math.max(0, state.latencyMs - 1_500) / 100;
-  if (state.remaining !== null) {
-    score += Math.max(0, SAFETY_REMAINING - state.remaining) * 1_000;
-  }
-  return score;
-}
-
 /**
  * Return an ordered list of models to try. The requested model (when the user
  * picked a concrete free model) is preferred while healthy; otherwise the
@@ -229,34 +202,20 @@ export async function resolveModelCandidates(
 ): Promise<FreeModel[]> {
   const models = await getFreeModels();
   const now = Date.now();
-  const byId = new Map(models.map((model) => [model.id, model]));
 
   const requested = requestedModel?.trim();
-  const isAuto = !requested || requested === AUTO_FREE_MODEL_ID;
-  const preferred = requested && !isAuto ? byId.get(requested) ?? { id: requested, name: requested, contextLength: null } : null;
+  const isAuto = !requested || requested === AUTO_FREE_MODEL_ID || requested === 'auto';
 
-  const healthy = models
-    .filter((model) => isHealthy(model.id, now))
-    .sort((a, b) => healthScore(a.id, now) - healthScore(b.id, now));
-
-  const ordered: FreeModel[] = [];
-  if (preferred && (isHealthy(preferred.id, now) || !models.some((m) => m.id === preferred.id))) {
-    ordered.push(preferred);
-  }
-  for (const model of healthy) {
-    if (!ordered.some((entry) => entry.id === model.id)) ordered.push(model);
+  // A concrete model the user picked may not be in the free list anymore; keep
+  // it as a candidate so the request is not silently redirected.
+  if (!isAuto && requested && !models.some((model) => model.id === requested)) {
+    models.push({ id: requested, name: requested, contextLength: null, pricing: null });
   }
 
-  if (ordered.length === 0) {
-    // Every model is cooling down or throttled. Return the least-bad options so
-    // the caller can still attempt a request instead of failing outright.
-    return models
-      .slice()
-      .sort((a, b) => healthScore(a.id, now) - healthScore(b.id, now))
-      .slice(0, limit);
-  }
-
-  return ordered.slice(0, limit);
+  const ranked = rankCandidates(models, getHealth, isAuto ? null : requested, now, limit);
+  // Cheap guard: the router's own safety margin is a suggestion, not a promise.
+  if (ranked.length === 0) return [];
+  return ranked.slice(0, Math.max(1, Math.min(limit, ROUTING.maxAttempts)));
 }
 
 /**

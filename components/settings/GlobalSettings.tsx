@@ -5,6 +5,7 @@ import { AnimatePresence } from 'framer-motion';
 import { MotionDiv } from '@/lib/motion';
 import ServiceConnectionModal from '@/components/modals/ServiceConnectionModal';
 import LlmSettings from './LlmSettings';
+import UsagePanel from '@/components/usage/UsagePanel';
 import { FaCog } from 'react-icons/fa';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getModelDefinitionsForCli, normalizeModelId } from '@/lib/constants/cliModels';
@@ -13,10 +14,12 @@ import type { CLIStatus } from '@/types/cli';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
+type GlobalSettingsTab = 'general' | 'ai-agents' | 'services' | 'usage' | 'about';
+
 interface GlobalSettingsProps {
   isOpen: boolean;
   onClose: () => void;
-  initialTab?: 'general' | 'ai-agents' | 'services' | 'about';
+  initialTab?: GlobalSettingsTab;
 }
 
 interface CLIOption {
@@ -105,7 +108,7 @@ interface ServiceToken {
 }
 
 export default function GlobalSettings({ isOpen, onClose, initialTab = 'general' }: GlobalSettingsProps) {
-  const [activeTab, setActiveTab] = useState<'general' | 'ai-agents' | 'services' | 'about'>(initialTab);
+  const [activeTab, setActiveTab] = useState<GlobalSettingsTab>(initialTab);
 
   // The panel stays mounted, so follow the tab requested by the caller on open.
   useEffect(() => {
@@ -383,6 +386,7 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
                 { id: 'general' as const, label: 'General' },
                 { id: 'ai-agents' as const, label: 'AI Agents' },
                 { id: 'services' as const, label: 'Services' },
+                { id: 'usage' as const, label: 'Usage' },
                 { id: 'about' as const, label: 'About' }
               ].map(tab => (
                 <button
@@ -510,6 +514,12 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {activeTab === 'usage' && (
+              <div className="h-[min(70vh,560px)] overflow-hidden rounded-xl border border-white/10 bg-[#0B0B0E]">
+                <UsagePanel compact />
               </div>
             )}
 

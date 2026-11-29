@@ -46,38 +46,3 @@ export function useOpenRouterModels() {
   return { models, loading, error, refresh: () => load(true) };
 }
 
-export interface DailyUsage {
-  totalTokens: number;
-  remainingTokens: number;
-  limitTokens: number;
-  resetAt: string;
-  usingOwnKey: boolean;
-  builtInAvailable: boolean;
-}
-
-export function useDailyUsage(pollMs = 30_000) {
-  const [usage, setUsage] = useState<DailyUsage | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE}/api/usage`, { cache: 'no-store' });
-      if (!response.ok) return;
-      const payload = (await response.json()) as DailyUsage;
-      setUsage(payload);
-    } catch {
-      // Usage display is best-effort.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    if (pollMs <= 0) return;
-    const timer = setInterval(() => void load(), pollMs);
-    return () => clearInterval(timer);
-  }, [load, pollMs]);
-
-  return { usage, loading, refresh: load };
-}

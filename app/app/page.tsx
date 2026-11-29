@@ -41,7 +41,9 @@ export default function HomePage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
-  const [globalSettingsTab, setGlobalSettingsTab] = useState<'general' | 'ai-agents' | 'services' | 'about'>('ai-agents');
+  const [globalSettingsTab, setGlobalSettingsTab] = useState<
+    'general' | 'ai-agents' | 'services' | 'usage' | 'about'
+  >('ai-agents');
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; project: ProjectSummary | null }>({ isOpen: false, project: null });
   const [isDeleting, setIsDeleting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
