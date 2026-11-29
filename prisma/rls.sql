@@ -113,3 +113,18 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert or update on auth.users
   for each row execute function public.handle_new_user();
+
+-- --------------------------------------------------- auth.users linkage
+-- app_users mirrors auth.users. Without this FK, deleting a Supabase auth user
+-- leaves an orphan profile (and its settings/usage) behind.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'app_users_id_fkey' and conrelid = 'public.app_users'::regclass
+  ) then
+    alter table public.app_users
+      add constraint app_users_id_fkey
+      foreign key (id) references auth.users (id) on delete cascade;
+  end if;
+end $$;
