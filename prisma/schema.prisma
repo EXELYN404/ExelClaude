@@ -1,0 +1,374 @@
+// EXELYN AI - Prisma Schema (Supabase PostgreSQL)
+// Multi-tenant SaaS schema. `users.id` mirrors Supabase `auth.users.id`.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================
+// Tenancy
+// ============================================================
+
+model User {
+  id          String  @id @db.Uuid
+  email       String? @unique
+  githubLogin String? @map("github_login")
+  displayName String? @map("display_name")
+  avatarUrl   String? @map("avatar_url")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  projects    Project[]
+  settings    UserSettings?
+  usage       UserUsage?
+  credentials UserCredential[]
+  tokens      ServiceToken[]
+
+  @@map("app_users")
+}
+
+model UserCredential {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id") @db.Uuid
+  provider     String // github
+  accessToken  String    @map("access_token") // AES-256-GCM encrypted
+  refreshToken String?   @map("refresh_token")
+  tokenType    String?   @map("token_type")
+  scope        String?
+  githubLogin  String?   @map("github_login")
+  githubUserId String?   @map("github_user_id")
+  expiresAt    DateTime? @map("expires_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId])
+  @@map("user_credentials")
+}
+
+model UserSettings {
+  id     String @id @default(cuid())
+  userId String @unique @map("user_id") @db.Uuid
+
+  defaultCli   String @default("claude") @map("default_cli")
+  settingsJson String @default("{}") @map("settings_json")
+
+  // BYOK. Empty => use server LLM_API_KEY + quota.
+  llmProvider  String? @map("llm_provider")
+  llmBaseUrl   String? @map("llm_base_url")
+  llmModel     String? @map("llm_model")
+  llmApiKeyEnc String? @map("llm_api_key_enc")
+
+  quotaTokens Int @default(200000) @map("quota_tokens")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model UserUsage {
+  id     String @id @default(cuid())
+  userId String @unique @map("user_id") @db.Uuid
+
+  periodStart  DateTime @default(now()) @map("period_start")
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  requests     Int      @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_usage")
+}
+
+// ============================================================
+// Core Models
+// ============================================================
+
+model Project {
+  id          String  @id @default(cuid())
+  userId      String  @map("user_id") @db.Uuid
+  name        String
+  description String?
+  status      String  @default("idle") // idle, running, stopped, error
+
+  previewUrl  String? @map("preview_url")
+  previewPort Int?    @map("preview_port")
+
+  repoPath   String? @map("repo_path") // GitHub "owner/repo" in the cloud build
+  repoBranch String? @map("repo_branch")
+
+  sandboxProvider String? @map("sandbox_provider") // e2b, webcontainer, github, memory
+  sandboxId       String? @map("sandbox_id")
+
+  initialPrompt String? @map("initial_prompt")
+  templateType  String? @map("template_type") // nextjs, react, vue, etc.
+
+  activeClaudeSessionId String? @map("active_claude_session_id")
+  activeCursorSessionId String? @map("active_cursor_session_id")
+
+  preferredCli    String? @map("preferred_cli") // claude, codex, cursor, qwen, glm
+  selectedModel   String? @map("selected_model")
+  fallbackEnabled Boolean @default(false) @map("fallback_enabled")
+
+  settings String?
+
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  lastActiveAt DateTime @default(now()) @map("last_active_at")
+
+  user               User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages           Message[]
+  sessions           Session[]
+  envVars            EnvVar[]
+  serviceConnections ProjectServiceConnection[]
+  commits            Commit[]
+  toolUsages         ToolUsage[]
+  userRequests       UserRequest[]
+  files              ProjectFile[]
+
+  @@index([userId])
+  @@index([lastActiveAt])
+  @@map("projects")
+}
+
+model Message {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  role         String
+  messageType  String  @map("message_type") // chat, thinking, tool_use, tool_result, error
+  content      String
+  metadataJson String? @map("metadata_json")
+
+  parentMessageId String? @map("parent_message_id")
+
+  sessionId      String? @map("session_id")
+  conversationId String? @map("conversation_id")
+
+  durationMs Int?   @map("duration_ms")
+  tokenCount Int?   @map("token_count")
+  costUsd    Float? @map("cost_usd")
+
+  commitSha String? @map("commit_sha")
+  cliSource String? @map("cli_source")
+  requestId String? @map("request_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  session    Session?    @relation(fields: [sessionId], references: [id])
+  toolUsages ToolUsage[]
+
+  @@index([projectId])
+  @@index([sessionId])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@index([cliSource])
+  @@index([requestId])
+  @@map("messages")
+}
+
+model Session {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  sessionType String  @map("session_type") // chat, code_gen, error_fix
+  cliType     String  @map("cli_type") // provider id
+  sessionId   String  @map("session_id")
+  modelName   String? @map("model_name")
+
+  contextTokens Int? @map("context_tokens")
+
+  status String @default("active") // active, ended, error
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  endedAt   DateTime? @map("ended_at")
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([projectId])
+  @@index([cliType])
+  @@map("sessions")
+}
+
+model ProjectServiceConnection {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  provider String // github, vercel, supabase
+  status   String @default("connected")
+
+  serviceData String @map("service_data")
+
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  lastSyncAt DateTime? @map("last_sync_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([provider])
+  @@map("project_service_connections")
+}
+
+model EnvVar {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  key            String
+  valueEncrypted String  @map("value_encrypted")
+  scope          String  @default("runtime")
+  varType        String  @default("string") @map("var_type")
+  isSecret       Boolean @default(true) @map("is_secret")
+  description    String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+  @@map("env_vars")
+}
+
+model Commit {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  sha         String
+  message     String
+  authorName  String @map("author_name")
+  authorEmail String @map("author_email")
+
+  committedAt DateTime @map("committed_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([committedAt])
+  @@map("commits")
+}
+
+model ToolUsage {
+  id        String  @id @default(cuid())
+  projectId String  @map("project_id")
+  messageId String? @map("message_id")
+
+  toolName   String  @map("tool_name")
+  toolInput  String  @map("tool_input")
+  toolOutput String? @map("tool_output")
+  error      String?
+
+  durationMs Int? @map("duration_ms")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  message Message? @relation(fields: [messageId], references: [id])
+
+  @@index([projectId])
+  @@index([messageId])
+  @@index([toolName])
+  @@map("tool_usages")
+}
+
+model UserRequest {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+
+  instruction   String
+  cliPreference String? @map("cli_preference")
+  status        String  @default("pending") // pending, processing, completed, failed
+  errorMessage  String? @map("error_message")
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([status])
+  @@map("user_requests")
+}
+
+// ============================================================
+// Per-user service tokens (Vercel / Supabase)
+// GitHub uses the OAuth provider token in UserCredential.
+// ============================================================
+
+model ServiceToken {
+  id     String @id @default(cuid())
+  userId String @map("user_id") @db.Uuid
+
+  provider String
+  name     String
+  token    String // AES-256-GCM encrypted
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  lastUsed  DateTime? @map("last_used")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId])
+  @@map("service_tokens")
+}
+
+// ============================================================
+// Virtual workspace (replaces the local filesystem)
+// ============================================================
+
+model ProjectFile {
+  id        String @id @default(cuid())
+  projectId String @map("project_id")
+  path      String
+  content   String
+  size      Int    @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, path])
+  @@index([projectId])
+  @@map("project_files")
+}
+
+// ============================================================
+// Realtime event log (SSE fan-out on serverless)
+// ============================================================
+
+model RealtimeEvent {
+  id        BigInt   @id @default(autoincrement())
+  projectId String   @map("project_id")
+  type      String
+  payload   String // JSON RealtimeEvent envelope
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([projectId, id])
+  @@index([createdAt])
+  @@map("realtime_events")
+}
