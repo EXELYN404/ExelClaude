@@ -9,14 +9,26 @@ import { isRiskyCommand } from '@/lib/chat/commands';
 
 const MAX_FILE_BYTES = 400_000;
 const MAX_LIST_ENTRIES = 400;
+const MAX_SEARCH_FILES = 300;
+const MAX_SEARCH_MATCHES = 60;
+
+export type TodoStatus = 'pending' | 'in_progress' | 'completed';
+
+export interface TodoTask {
+  id: string;
+  title: string;
+  status: TodoStatus;
+}
 
 export interface ToolCallbacks {
-  onToolStart?: (name: string, input: unknown) => void;
-  onToolFinish?: (name: string, output: string, isError: boolean) => void;
+  onToolStart?: (name: string, input: unknown) => void | Promise<void>;
+  onToolFinish?: (name: string, output: string, isError: boolean) => void | Promise<void>;
   /** Destructive tools wait for the user's answer before touching the workspace. */
   requestApproval?: (request: { tool: string; summary: string }) => Promise<boolean>;
   /** Runs a shell command in the project's preview container. */
   runCommand?: (command: string) => Promise<{ output: string; exitCode: number | null; status: string }>;
+  /** Publishes the agent's task checklist so the chat can render progress. */
+  onTodoUpdate?: (tasks: TodoTask[]) => void | Promise<void>;
 }
 
 function truncate(value: string, limit = 20_000): string {
@@ -26,14 +38,14 @@ function truncate(value: string, limit = 20_000): string {
 export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks = {}) {
   const wrap = <T>(name: string, fn: (input: T) => Promise<string>) =>
     async (input: T): Promise<string> => {
-      callbacks.onToolStart?.(name, input);
+      await callbacks.onToolStart?.(name, input);
       try {
         const output = await fn(input);
-        callbacks.onToolFinish?.(name, output, false);
+        await callbacks.onToolFinish?.(name, output, false);
         return output;
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Tool failed';
-        callbacks.onToolFinish?.(name, message, true);
+        await callbacks.onToolFinish?.(name, message, true);
         return `ERROR: ${message}`;
       }
     };
@@ -49,9 +61,27 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
     }),
     read_file: tool({
       description: 'Read a UTF-8 text file from the workspace.',
-      inputSchema: zodSchema(z.object({ path: z.string().describe('File path relative to the project root') })),
-      execute: wrap('read_file', async ({ path }) => {
+      inputSchema: zodSchema(
+        z.object({
+          path: z.string().describe('File path relative to the project root'),
+          startLine: z.number().int().positive().optional(),
+          endLine: z.number().int().positive().optional(),
+        }),
+      ),
+      execute: wrap('read_file', async ({ path, startLine, endLine }) => {
         const content = await workspace.read(normalizeWorkspacePath(path));
+        const lines = content.split('\n');
+
+        if (startLine || endLine) {
+          const from = Math.max(1, startLine ?? 1);
+          const to = Math.min(lines.length, endLine ?? lines.length);
+          return lines.slice(from - 1, to).map((line, index) => `${from + index}: ${line}`).join('\n');
+        }
+
+        if (lines.length > 400) {
+          return `${lines.slice(0, 400).map((line, index) => `${index + 1}: ${line}`).join('\n')}\n…[file has ${lines.length} lines; pass startLine and endLine to read more]`;
+        }
+
         if (Buffer.byteLength(content, 'utf8') > MAX_FILE_BYTES) {
           return truncate(content);
         }
@@ -114,6 +144,99 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
         const result = await callbacks.runCommand(command);
         const header = result.status === 'done' ? `exit code ${result.exitCode}` : result.status;
         return `${header}\n${result.output || '(no output)'}`;
+      }),
+    }),
+    edit_file: tool({
+      description:
+        'Replace one exact snippet in an existing file. oldCode must appear verbatim in the file; ' +
+        'read the file first if you are unsure. Use write_file when you are replacing the whole file.',
+      inputSchema: zodSchema(
+        z.object({
+          path: z.string().describe('File path relative to the project root'),
+          oldCode: z.string().describe('Exact snippet to replace, including indentation'),
+          newCode: z.string().describe('Replacement snippet'),
+        }),
+      ),
+      execute: wrap('edit_file', async ({ path, oldCode, newCode }) => {
+        const normalized = normalizeWorkspacePath(path);
+        if (!normalized) throw new Error('A file path is required');
+        if (!oldCode) throw new Error('oldCode must not be empty');
+
+        const content = await workspace.read(normalized);
+        const occurrences = content.split(oldCode).length - 1;
+        if (occurrences === 0) {
+          return `ERROR: oldCode was not found in ${normalized}. Read the file again and copy the exact snippet, or use write_file.`;
+        }
+        if (occurrences > 1) {
+          return `ERROR: oldCode appears ${occurrences} times in ${normalized}. Include more surrounding lines so the match is unique.`;
+        }
+
+        await workspace.write(normalized, content.replace(oldCode, newCode));
+        return `Edited ${normalized} (${oldCode.split('\n').length} line(s) replaced)`;
+      }),
+    }),
+    search_files: tool({
+      description: 'Search the project for a text or code pattern and return file paths with line numbers.',
+      inputSchema: zodSchema(
+        z.object({
+          query: z.string().describe('Plain text to look for'),
+          path: z.string().optional().describe('Directory to search, empty for the project root'),
+        }),
+      ),
+      execute: wrap('search_files', async ({ query, path }) => {
+        if (!query.trim()) throw new Error('A search query is required');
+        const needle = query.toLowerCase();
+        const results: string[] = [];
+        const queue = [path?.trim() || ''];
+        let scanned = 0;
+
+        while (queue.length > 0 && scanned < MAX_SEARCH_FILES && results.length < MAX_SEARCH_MATCHES) {
+          const dir = queue.shift() as string;
+          const entries = await workspace.list(dir);
+          for (const entry of entries) {
+            if (results.length >= MAX_SEARCH_MATCHES) break;
+            if (entry.type === 'dir') {
+              if (!/node_modules|\.next|\.git/.test(entry.path)) queue.push(entry.path);
+              continue;
+            }
+            if (/\.(png|jpe?g|gif|webp|ico|woff2?|ttf|mp4|pdf|zip)$/i.test(entry.path)) continue;
+            scanned += 1;
+            if (scanned > MAX_SEARCH_FILES) break;
+
+            const content = await workspace.read(entry.path).catch(() => '');
+            if (!content) continue;
+            const lines = content.split('\n');
+            for (let i = 0; i < lines.length; i += 1) {
+              if (lines[i].toLowerCase().includes(needle)) {
+                results.push(`${entry.path}:${i + 1}: ${lines[i].trim().slice(0, 200)}`);
+                if (results.length >= MAX_SEARCH_MATCHES) break;
+              }
+            }
+          }
+        }
+
+        if (results.length === 0) return `No matches for "${query}".`;
+        return `${results.length} match(es):\n${results.join('\n')}`;
+      }),
+    }),
+    update_todo: tool({
+      description:
+        'Create or update the task checklist shown to the user. Call it when you plan multi-step work and again as each step progresses.',
+      inputSchema: zodSchema(
+        z.object({
+          tasks: z.array(
+            z.object({
+              id: z.string(),
+              title: z.string(),
+              status: z.enum(['pending', 'in_progress', 'completed']),
+            }),
+          ),
+        }),
+      ),
+      execute: wrap('update_todo', async ({ tasks }) => {
+        await callbacks.onTodoUpdate?.(tasks);
+        const done = tasks.filter((task) => task.status === 'completed').length;
+        return `Todo updated: ${done}/${tasks.length} completed.`;
       }),
     }),
     finish: tool({

@@ -1,4 +1,5 @@
 "use client";
+import { AgentToolCard } from './AgentToolCard';
 import React, { useEffect, useState, useRef, ReactElement, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
@@ -869,6 +870,17 @@ const integrateMessages = (
 };
 
 // Tool Message Component - Enhanced with new design
+const AGENT_TOOL_NAMES = new Set([
+  'read_file',
+  'list_files',
+  'search_files',
+  'write_file',
+  'edit_file',
+  'delete_file',
+  'run_command',
+  'update_todo',
+]);
+
 const ToolMessage = ({
   content,
   metadata,
@@ -2500,6 +2512,13 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
       return true;
     }
 
+    // Agent tool results carry their identity in metadata, not in the content
+    // heuristics below, so they would otherwise be dropped.
+    const metaToolName = (message.metadata as Record<string, unknown> | null)?.toolName;
+    if (typeof metaToolName === 'string' && AGENT_TOOL_NAMES.has(metaToolName)) {
+      return true;
+    }
+
     // **Important**: Also display messages that match the legacy image-path pattern
     if (contentText && contentText.includes('Image #') && contentText.includes('path:')) {
       return true;
@@ -2781,8 +2800,15 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         )}
 
         {/* Render chat messages */}
-        {messages.filter(shouldDisplayMessage).map((message, index) => {
+        {messages.filter(shouldDisplayMessage).map((message, index, list) => {
           const messageMetadata = message.metadata as Record<string, unknown> | null;
+          const nextMessage = list[index + 1];
+          const nextMetadata = (nextMessage?.metadata ?? null) as Record<string, unknown> | null;
+          const hasImmediateResult =
+            message.messageType === 'tool_use' &&
+            nextMessage?.messageType === 'tool_result' &&
+            nextMetadata?.toolName === messageMetadata?.toolName;
+          if (hasImmediateResult) return null;
           const messageText = normalizeChatContent(message.content);
           const isToolMessage = message.messageType === 'tool_result' || isToolUsageMessage(message);
           const toolMessageKey = isToolMessage
@@ -2953,21 +2979,38 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                 ) : (
                   // Agent message - full width, no box
                   <div className="w-full">
-                    {message.messageType === 'tool_result' ? (
-                      <ToolMessage
-                        content={messageText}
-                        metadata={messageMetadata ?? undefined}
-                        isExpanded={toolExpanded}
-                        onToggle={onToggleTool}
-                      />
-                    ) : isToolUsageMessage(message) ? (
-                      // Tool usage - clean display with expand functionality
-                      <ToolMessage
-                        content={messageText}
-                        metadata={messageMetadata}
-                        isExpanded={toolExpanded}
-                        onToggle={onToggleTool}
-                      />
+                    {message.messageType === 'tool_result' || isToolUsageMessage(message) ? (
+                      (() => {
+                        const toolName =
+                          messageMetadata && typeof (messageMetadata as Record<string, unknown>).toolName === 'string'
+                            ? ((messageMetadata as Record<string, unknown>).toolName as string)
+                            : null;
+                        if (toolName && AGENT_TOOL_NAMES.has(toolName)) {
+                          return (
+                            <AgentToolCard
+                              toolName={toolName}
+                              kind={message.messageType === 'tool_result' ? 'result' : 'use'}
+                              content={(() => {
+                                const rawOutput = (messageMetadata as Record<string, unknown> | null)?.output;
+                                if (typeof rawOutput === 'string' && rawOutput.trim()) return rawOutput;
+                                if (messageText.trim()) return messageText;
+                                return typeof message.content === 'string' ? message.content : '';
+                              })()}
+                              metadata={messageMetadata}
+                              isExpanded={toolExpanded}
+                              onToggle={onToggleTool}
+                            />
+                          );
+                        }
+                        return (
+                          <ToolMessage
+                            content={messageText}
+                            metadata={messageMetadata ?? undefined}
+                            isExpanded={toolExpanded}
+                            onToggle={onToggleTool}
+                          />
+                        );
+                      })()
                     ) : (
                       // Regular agent message - plain text
                       <div className="text-sm text-zinc-100 leading-relaxed">

@@ -576,23 +576,26 @@ export default function ChatInput({
           )}
 
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <select
-              value={preferredCli}
-              onChange={(e) => {
-                onCliChange?.(e.target.value);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
-              disabled={cliChangeDisabled || !onCliChange}
-              title={cliOptions.find(option => option.id === preferredCli)?.name ?? preferredCli}
-              className="h-8 min-w-0 flex-1 truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white/20 disabled:opacity-60"
-            >
-              {cliOptions.length === 0 && <option value={preferredCli}>{preferredCli}</option>}
-              {cliOptions.map(option => (
-                <option key={option.id} value={option.id} disabled={!option.available}>
-                  {option.name}{!option.available ? ' (Unavailable)' : ''}
-                </option>
-              ))}
-            </select>
+            {/* Only shown when there is a real choice; with a single provider it
+                just duplicates the model picker next to it. */}
+            {cliOptions.length > 1 && (
+              <select
+                value={preferredCli}
+                onChange={(e) => {
+                  onCliChange?.(e.target.value);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+                disabled={cliChangeDisabled || !onCliChange}
+                title={cliOptions.find(option => option.id === preferredCli)?.name ?? preferredCli}
+                className="h-8 min-w-0 flex-1 truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white/20 disabled:opacity-60"
+              >
+                {cliOptions.map(option => (
+                  <option key={option.id} value={option.id} disabled={!option.available}>
+                    {option.name}{!option.available ? ' (Unavailable)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <select
               value={selectedModelValue}

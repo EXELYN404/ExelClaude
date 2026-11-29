@@ -272,6 +272,11 @@ class WebContainerManager {
     this.shellProcess?.resize({ cols, rows });
   }
 
+  /** True once the container exists, even if the dev server is still booting. */
+  hasInstance(): boolean {
+    return this.instance !== null;
+  }
+
   async runCommand(command: string): Promise<number> {
     const result = await this.runCommandCapture(command);
     return result.exitCode;

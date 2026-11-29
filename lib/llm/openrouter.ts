@@ -30,6 +30,8 @@ export interface FreeModel {
   name: string;
   contextLength: number | null;
   pricing: ModelPricing | null;
+  /** OpenRouter advertises this through `supported_parameters`. */
+  supportsTools?: boolean;
 }
 
 /**
@@ -39,11 +41,11 @@ export interface FreeModel {
 const FREE_PRICING: ModelPricing = { prompt: 0, completion: 0 };
 
 const FALLBACK_FREE_MODELS: FreeModel[] = [
-  { id: 'deepseek/deepseek-chat-v3-0324:free', name: 'DeepSeek V3 (free)', contextLength: 163840, pricing: FREE_PRICING },
-  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (free)', contextLength: 131072, pricing: FREE_PRICING },
-  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (free)', contextLength: 1048576, pricing: FREE_PRICING },
-  { id: 'qwen/qwen-2.5-72b-instruct:free', name: 'Qwen 2.5 72B Instruct (free)', contextLength: 32768, pricing: FREE_PRICING },
-  { id: 'mistralai/mistral-small-3.2-24b-instruct:free', name: 'Mistral Small 3.2 24B (free)', contextLength: 131072, pricing: FREE_PRICING },
+  { id: 'deepseek/deepseek-chat-v3-0324:free', name: 'DeepSeek V3 (free)', contextLength: 163840, pricing: FREE_PRICING, supportsTools: true },
+  { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct (free)', contextLength: 131072, pricing: FREE_PRICING, supportsTools: true },
+  { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash (free)', contextLength: 1048576, pricing: FREE_PRICING, supportsTools: true },
+  { id: 'qwen/qwen-2.5-72b-instruct:free', name: 'Qwen 2.5 72B Instruct (free)', contextLength: 32768, pricing: FREE_PRICING, supportsTools: true },
+  { id: 'mistralai/mistral-small-3.2-24b-instruct:free', name: 'Mistral Small 3.2 24B (free)', contextLength: 131072, pricing: FREE_PRICING, supportsTools: true },
 ];
 
 const CATALOG_TTL_MS = 10 * 60 * 1000;
@@ -81,7 +83,19 @@ function normalizeModel(raw: unknown): FreeModel | null {
       ? ((record.top_provider as Record<string, unknown>).context_length as number)
       : null;
 
-  return { id, name, contextLength, pricing: parsePricing(pricing) };
+  const supported = Array.isArray(record.supported_parameters)
+    ? record.supported_parameters.filter((item): item is string => typeof item === 'string')
+    : [];
+
+  return {
+    id,
+    name,
+    contextLength,
+    pricing: parsePricing(pricing),
+    // A model without tool calling cannot drive the agent at all: it answers
+    // with prose and no action, which looks like an empty turn.
+    supportsTools: supported.includes('tools'),
+  };
 }
 
 /**
@@ -121,7 +135,13 @@ async function fetchCatalog(force = false): Promise<FreeModel[]> {
 /** Every currently free OpenRouter model. */
 export async function getFreeModels(force = false): Promise<FreeModel[]> {
   const catalog = await fetchCatalog(force);
-  return catalog.filter((model) => isFreeModel(model.id, model.pricing ? { prompt: model.pricing.prompt, completion: model.pricing.completion } : undefined));
+  const free = catalog.filter((model) =>
+    isFreeModel(model.id, model.pricing ? { prompt: model.pricing.prompt, completion: model.pricing.completion } : undefined),
+  );
+  const toolCapable = free.filter((model) => model.supportsTools);
+  // Never fall back to prose-only models: they cannot call tools, so every
+  // agent turn would end with no action and no visible answer.
+  return toolCapable.length > 0 ? toolCapable : free;
 }
 
 /** Advertised pricing for a model, used for cost estimation only. */
@@ -196,6 +216,26 @@ export function recordModelResult(
  * picked a concrete free model) is preferred while healthy; otherwise the
  * healthiest free models are returned so Auto-Free can rotate proactively.
  */
+/**
+ * Free models differ wildly in tool-calling reliability. Small models answer
+ * with prose and never act, which reads to the user as "no response", so the
+ * known-good agentic models are tried first.
+ */
+const PREFERRED_FREE_MODELS = [
+  'deepseek/deepseek-chat-v3-0324:free',
+  'qwen/qwen3-coder:free',
+  'qwen/qwen-2.5-72b-instruct:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'google/gemini-2.0-flash-exp:free',
+  'mistralai/mistral-small-3.2-24b-instruct:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
+
+function preferenceScore(modelId: string): number {
+  const index = PREFERRED_FREE_MODELS.indexOf(modelId);
+  return index === -1 ? PREFERRED_FREE_MODELS.length : index;
+}
+
 export async function resolveModelCandidates(
   requestedModel: string | null | undefined,
   limit = 5,
@@ -213,6 +253,10 @@ export async function resolveModelCandidates(
   }
 
   const ranked = rankCandidates(models, getHealth, isAuto ? null : requested, now, limit);
+  if (isAuto) {
+    // Stable sort keeps health ordering inside each preference tier.
+    ranked.sort((a, b) => preferenceScore(a.id) - preferenceScore(b.id));
+  }
   // Cheap guard: the router's own safety margin is a suggestion, not a promise.
   if (ranked.length === 0) return [];
   return ranked.slice(0, Math.max(1, Math.min(limit, ROUTING.maxAttempts)));

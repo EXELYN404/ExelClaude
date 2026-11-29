@@ -26,6 +26,12 @@ import { autoSyncProjectToGitHub } from '@/lib/services/github';
 import { createAgentTools } from './tools';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
+import {
+  EXELYN_FREE_MODEL_ID,
+  EXELYN_FREE_MODEL_NAME,
+  hasExelynFreeKey,
+  neutralizeFreeModelError,
+} from '@/lib/llm/exelyn-free';
 
 /**
  * Free OpenRouter models often stall before the first token. Without a cap the
@@ -33,6 +39,16 @@ import { requestCommandRun } from '@/lib/services/commands';
  * worst case close to the fastest healthy model.
  */
 const FIRST_TOKEN_TIMEOUT_MS = 12_000;
+
+/** Free OpenRouter accounts get ~50 requests per day; an agent turn uses several. */
+const QUOTA_EXHAUSTED_MESSAGE =
+  'Kuota gratis OpenRouter harian sudah habis (sekitar 50 request/hari, dan satu tugas agent memakai beberapa request). ' +
+  'Tambah 10 kredit di openrouter.ai untuk 1000 request gratis/hari, atau pakai penyedia gratis lain (Groq / Google AI Studio) yang kuotanya jauh lebih besar.';
+
+function isQuotaExhausted(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /free-models-per-day|rate limit exceeded|\b429\b/i.test(message);
+}
 
 export interface AgentImage {
   url: string;
@@ -60,10 +76,36 @@ Rules:
 - write_file always replaces the entire file. Never write diffs or fragments.
 - Keep the app runnable. Prefer plain React + CSS unless the user asks for a specific library.
 - Do not ask clarifying questions. Make sensible decisions and state assumptions in your final summary.
+- Act before you finish: every turn must use at least one tool (read_file, list_files, write_file, delete_file or run_command) unless the user only asked a question. Calling finish first is an error.
 - When the task is done, call the finish tool with a concise summary of the changes.
 - The project runs inside the user's browser (WebContainers). You can run shell commands with run_command, but only while the preview is running; if a command reports that the preview is not running, ask the user to start it instead of retrying blindly.
 - Read the output of every command you run before deciding the next step.
 - Never expose secrets, tokens, or environment variables in generated client code.`;
+
+function describeToolCall(name: string, input: unknown): string {
+  const args = (input ?? {}) as Record<string, unknown>;
+  const path = typeof args.path === 'string' ? args.path : typeof args.dir === 'string' ? args.dir : '';
+  switch (name) {
+    case 'read_file':
+      return `Read ${path}`;
+    case 'write_file':
+      return `Wrote ${path}`;
+    case 'edit_file':
+      return `Edited ${path}`;
+    case 'delete_file':
+      return `Deleted ${path}`;
+    case 'list_files':
+      return `Listed ${path || 'project root'}`;
+    case 'search_files':
+      return `Searched for "${String(args.query ?? '')}"`;
+    case 'run_command':
+      return `Ran command: ${String(args.command ?? '')}`;
+    case 'update_todo':
+      return 'Updated the task list';
+    default:
+      return `Called ${name}`;
+  }
+}
 
 function buildUserContent(instruction: string, images: AgentImage[] | undefined) {
   if (!images || images.length === 0) return instruction;
@@ -93,11 +135,45 @@ async function loadConversationHistory(
     select: { role: true, content: true, requestId: true },
   });
 
-  return rows
+  const history = rows
     .filter((row) => row.requestId !== currentRequestId && row.content.trim().length > 0)
-    .slice(0, 20)
     .reverse()
     .map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content }));
+
+  return trimConversationHistory(history);
+}
+
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_HISTORY_CHARS = 3_000;
+
+/**
+ * Keeps the opening request (the goal) plus the most recent turns. Older turns
+ * are summarised instead of dropped, so the model keeps the thread without
+ * paying for stale tool dumps.
+ */
+export function trimConversationHistory<T extends { role: 'user' | 'assistant'; content: string }>(
+  history: T[],
+): T[] {
+  if (history.length === 0) return history;
+
+  const first = history[0];
+  const recent = history.slice(-MAX_HISTORY_MESSAGES);
+  const merged = recent[0] === first ? recent : [first, ...recent];
+  const dropped = history.length - merged.length;
+
+  return merged.map((message, index) => {
+    const isOld = index < merged.length - 2;
+    const limit = isOld ? MAX_HISTORY_CHARS : Number.POSITIVE_INFINITY;
+    if (message.content.length <= limit) return message;
+    return {
+      ...message,
+      content: `${message.content.slice(0, limit)}\n…[output dipotong untuk menghemat konteks]`,
+    };
+  }).concat(
+    dropped > 0
+      ? [{ role: 'assistant' as const, content: `(${dropped} pesan sebelumnya diringkas agar percakapan tetap ringan.)` } as T]
+      : [],
+  );
 }
 
 function publishStatus(
@@ -137,7 +213,18 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       );
     }
 
-    const candidates = await resolveModelCandidates(requestedModel);
+    const requested = requestedModel?.trim();
+    const wantsExelyn =
+      hasExelynFreeKey() && (!requested || requested === 'auto' || requested === EXELYN_FREE_MODEL_ID);
+
+    // The branded model leads; OpenRouter's free rotation stays as a fallback so
+    // one upstream outage does not end the turn.
+    const candidates = wantsExelyn
+      ? [
+          { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME, contextLength: null, pricing: null },
+          ...(await resolveModelCandidates(requested === EXELYN_FREE_MODEL_ID ? null : requested)),
+        ]
+      : await resolveModelCandidates(requested);
     if (candidates.length === 0) {
       throw new Error('No OpenRouter models are available right now. Please try again shortly.');
     }
@@ -158,17 +245,57 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       finishSummary = null;
       let publishedChars = 0;
 
+      let productiveToolCount = 0;
       const tools = createAgentTools(workspace, {
-        onToolStart: (name) => {
+        onToolStart: async (name, input) => {
+          if (name !== 'finish') productiveToolCount += 1;
           publishStatus(projectId, requestId, 'running', `Running ${name}…`);
+          if (name === 'finish') return;
+
+          // Persisted (not just streamed) so the transcript keeps the full
+          // action log after a reload, like a CodeAct trace.
+          const message = await createMessage({
+            projectId,
+            role: 'assistant',
+            messageType: 'tool_use',
+            content: describeToolCall(name, input),
+            metadata: { toolName: name, input },
+            requestId,
+            conversationId: conversationId ?? null,
+          });
+          streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
-        onToolFinish: (name, output, isError) => {
+        onToolFinish: async (name, output, isError) => {
           if (name === 'finish' && !isError) {
             finishSummary = output.trim() || null;
           }
           if (isError) {
             publishStatus(projectId, requestId, 'running', `Tool failed: ${output.slice(0, 200)}`);
           }
+          if (name === 'finish' || name === 'update_todo') return;
+
+          const message = await createMessage({
+            projectId,
+            role: 'assistant',
+            messageType: 'tool_result',
+            content: output,
+            metadata: { toolName: name, isError, output },
+            requestId,
+            conversationId: conversationId ?? null,
+          });
+          streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
+        },
+        onTodoUpdate: async (tasks) => {
+          const message = await createMessage({
+            projectId,
+            role: 'assistant',
+            messageType: 'tool_use',
+            content: tasks.map((task) => `${task.status === 'completed' ? '[x]' : '[ ]'} ${task.title}`).join('\n'),
+            metadata: { toolName: 'update_todo', kind: 'todo', tasks },
+            requestId,
+            conversationId: conversationId ?? null,
+          });
+          streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
         runCommand: async (command) => {
           publishStatus(projectId, requestId, 'running', `$ ${command}`);
@@ -199,6 +326,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           stopWhen: [stepCountIs(30), hasToolCall('finish')],
           temperature: 0.2,
           abortSignal: attemptAbort.signal,
+          maxRetries: 0,
         });
 
         text = '';
@@ -248,6 +376,19 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           chunk = await stream.next();
         }
 
+        // Weak free models often answer with prose only, or call finish straight
+        // away. Neither did any work, so rotate instead of reporting success.
+        const didWork = productiveToolCount > 0;
+        if (!didWork && attemptIndex < maxAttempts - 1) {
+          recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
+          publishStatus(projectId, requestId, 'running', 'Model took no action, trying the next one…');
+          lastError = new Error('Model took no action');
+          continue;
+        }
+        if (!didWork && !text.trim()) {
+          throw new Error(QUOTA_EXHAUSTED_MESSAGE);
+        }
+
         usagePromise = attempt.usage;
         recordModelResult(candidate.id, { ok: true, latencyMs: Date.now() - attemptStartedAt });
         lastError = null;
@@ -255,6 +396,18 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       } catch (error) {
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
+
+        // The branded model reports neutral, user-facing failures.
+        if (candidate.id === EXELYN_FREE_MODEL_ID) {
+          lastError = neutralizeFreeModelError(error);
+        }
+
+        // Every free model shares one daily quota, so rotating just burns the
+        // remaining time before showing the same rejection.
+        if (candidate.id !== EXELYN_FREE_MODEL_ID && isQuotaExhausted(error)) {
+          failureReason = QUOTA_EXHAUSTED_MESSAGE;
+          break;
+        }
 
         // Content already reached the client: switching models now would splice
         // two different answers into one stream, so fail loudly instead.
@@ -265,11 +418,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         });
         if (!decision.rotate) {
           failureReason =
-            decision.reason === 'stream-already-started'
-              ? 'The model failed after it had already started answering. Please retry.'
-              : decision.reason === 'permanent-error'
-                ? 'OpenRouter rejected the request. Check the API key and model access, then retry.'
-                : 'Every available free model failed. Please retry in a moment.';
+            candidate.id === EXELYN_FREE_MODEL_ID
+              ? (lastError as Error).message
+              : isQuotaExhausted(error)
+              ? QUOTA_EXHAUSTED_MESSAGE
+              : decision.reason === 'stream-already-started'
+                ? 'The model failed after it had already started answering. Please retry.'
+                : decision.reason === 'permanent-error'
+                  ? 'OpenRouter rejected the request. Check the API key and model access, then retry.'
+                  : 'Every available free model failed. Please retry in a moment.';
           break;
         }
         publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');

@@ -7,6 +7,7 @@ import {
   createOpenRouterModel,
   type ModelHeaderInfo,
 } from './openrouter';
+import { EXELYN_FREE_MODEL_ID, createExelynFreeModel, hasExelynFreeKey } from './exelyn-free';
 
 export interface ResolvedModel {
   model: LanguageModel;
@@ -21,6 +22,16 @@ export function buildLanguageModel(
   onHeaders?: (info: ModelHeaderInfo) => void,
 ): ResolvedModel {
   const resolvedModelId = modelId?.trim() || config.model?.trim() || AUTO_FREE_MODEL_ID;
+
+  if (resolvedModelId === EXELYN_FREE_MODEL_ID && hasExelynFreeKey()) {
+    return {
+      model: createExelynFreeModel(),
+      provider: 'openrouter',
+      modelId: EXELYN_FREE_MODEL_ID,
+      source: 'server',
+    };
+  }
+
   const model = createOpenRouterModel(config.apiKey, resolvedModelId, onHeaders);
 
   return {

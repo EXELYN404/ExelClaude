@@ -10,7 +10,7 @@ import {
   type CommandMetadata,
 } from '@/lib/chat/commands';
 
-const POLL_INTERVAL_MS = 1_000;
+const POLL_INTERVAL_MS = 1_500;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

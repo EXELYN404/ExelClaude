@@ -220,8 +220,27 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       workspace,
       images,
     })
-      .catch((error) => {
+      .catch(async (error) => {
         console.error('[API] Agent run failed:', error);
+        // A failed turn must say why: otherwise the chat looks like it simply
+        // ignored the message.
+        const detail = error instanceof Error ? error.message : 'Agent run failed';
+        try {
+          const failure = await createMessage({
+            projectId: project_id,
+            role: 'assistant',
+            messageType: 'error',
+            content: detail,
+            requestId,
+            conversationId,
+          });
+          streamManager.publish(project_id, {
+            type: 'message',
+            data: serializeMessage(failure),
+          });
+        } catch (publishError) {
+          console.error('[API] Failed to record agent failure:', publishError);
+        }
       })
       .finally(async () => {
         if (session) {

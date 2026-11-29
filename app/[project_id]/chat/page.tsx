@@ -19,6 +19,7 @@ import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
 import CommandRunner from '@/components/chat/CommandRunner';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
+import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
 import { useWebContainer } from '@/hooks/useWebContainer';
@@ -56,7 +57,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
 
 const OPENROUTER_CLI = 'openrouter';
-const DEFAULT_MODEL = AUTO_FREE_MODEL_ID;
+const DEFAULT_MODEL = EXELYN_FREE_MODEL_ID;
 
 const sanitizeCli = (_cli?: string | null) => OPENROUTER_CLI;
 
@@ -411,6 +412,13 @@ export default function ChatPage() {
   const { models: openRouterModels } = useOpenRouterModels();
   const modelOptions = useMemo<ModelOption[]>(
     () => [
+      {
+        id: EXELYN_FREE_MODEL_ID,
+        name: EXELYN_FREE_MODEL_NAME,
+        cli: OPENROUTER_CLI,
+        cliName: 'OpenRouter',
+        available: true,
+      },
       {
         id: AUTO_FREE_MODEL_ID,
         name: 'OpenRouter Auto-Free',
@@ -3040,7 +3048,11 @@ const persistProjectPreferences = useCallback(
             
             {/* Prompt composer */}
             <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
-              <CommandRunner projectId={projectId} active={isRunning || hasActiveRequests} />
+              <CommandRunner
+                projectId={projectId}
+                active={isRunning || hasActiveRequests}
+                onEnsureWorkspace={start}
+              />
               <ApprovalPrompt projectId={projectId} active={isRunning || hasActiveRequests} />
               <LiveActivityChip activity={agentActivity} visible />
               <div className="mt-1.5">
@@ -3423,7 +3435,14 @@ const persistProjectPreferences = useCallback(
                   {/* Interactive Terminal Toggle */}
                   <button
                     type="button"
-                    onClick={() => setShowTerminal((prev) => !prev)}
+                    onClick={() => {
+                      setShowTerminal((prev) => !prev);
+                      // The shell lives in the WebContainer: open it on demand
+                      // instead of showing an empty terminal.
+                      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current) {
+                        void start();
+                      }
+                    }}
                     className={`h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
                       showTerminal
                         ? 'bg-white/[0.08] text-zinc-100 border border-white/10'

@@ -37,11 +37,12 @@ export default function ApprovalPrompt({ projectId, active }: ApprovalPromptProp
   }, [load]);
 
   useEffect(() => {
-    // Fast while a turn runs, slow otherwise: a pending approval can also
-    // arrive right after a reload, when no turn is active yet.
+    // Approvals only exist while a turn runs, so poll only then: every request
+    // costs a database connection and the pool is small (5 per instance).
+    if (!active) return;
     const timer = setInterval(() => {
       void load();
-    }, active ? 2500 : 10000);
+    }, 3000);
     return () => clearInterval(timer);
   }, [active, load]);
 

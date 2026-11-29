@@ -11,7 +11,7 @@ import {
   type ApprovalStatus,
 } from '@/lib/chat/approvals';
 
-const POLL_INTERVAL_MS = 1_500;
+const POLL_INTERVAL_MS = 2_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -15,7 +15,14 @@ interface PendingCommand {
  * the output back. Runs on the client because the container lives in the tab;
  * nothing user-authored ever executes on the server.
  */
-export default function CommandRunner({ projectId, active }: { projectId: string; active: boolean }) {
+interface CommandRunnerProps {
+  projectId: string;
+  active: boolean;
+  /** Boots the WebContainer; a command needs a live container to run in. */
+  onEnsureWorkspace?: () => Promise<unknown>;
+}
+
+export default function CommandRunner({ projectId, active, onEnsureWorkspace }: CommandRunnerProps) {
   const inFlight = useRef<Set<string>>(new Set());
 
   const execute = useCallback(
@@ -25,6 +32,9 @@ export default function CommandRunner({ projectId, active }: { projectId: string
       let output = '';
       let exitCode = 1;
       try {
+        if (!webcontainerManager.hasInstance() && onEnsureWorkspace) {
+          await onEnsureWorkspace();
+        }
         const result = await webcontainerManager.runCommandCapture(item.command);
         output = result.output;
         exitCode = result.exitCode;
@@ -44,7 +54,7 @@ export default function CommandRunner({ projectId, active }: { projectId: string
         // the turn times out and reports it to the agent
       }
     },
-    [projectId],
+    [projectId, onEnsureWorkspace],
   );
 
   useEffect(() => {
@@ -62,8 +72,9 @@ export default function CommandRunner({ projectId, active }: { projectId: string
       }
     };
 
+    if (!active) return;
     void tick();
-    const timer = setInterval(tick, active ? 1500 : 8000);
+    const timer = setInterval(tick, 2000);
     return () => {
       cancelled = true;
       clearInterval(timer);
