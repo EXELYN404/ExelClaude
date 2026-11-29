@@ -1,0 +1,7 @@
+.next
+.next-prod
+.next-build
+node_modules
+.git
+data
+*.log
