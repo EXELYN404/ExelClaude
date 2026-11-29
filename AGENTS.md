@@ -1,0 +1,33 @@
+# AGENTS.md
+
+EXELYN AI (ExelClaude) — Next.js 15 + Supabase + Prisma multi-tenant AI app builder, OpenRouter-only LLM.
+
+## Commands
+
+- Dev server for the sandbox preview: `npx next dev -H 0.0.0.0 -p 12000` (the work-host proxy only forwards ports 12000/12001; port 3000 answers locally but 502s through the proxy).
+- `npm run type-check`, `npm run build`.
+- Local production build without clobbering the running dev server: `NEXT_DIST_DIR=.next-prod npm run build && NEXT_DIST_DIR=.next-prod npx next start -p 3001`.
+- Deploy: `npx -y vercel@latest --prod --yes --token $VERCEL_TOKEN --scope exelynbooks-2481` → live at https://exelyn-ai.vercel.app.
+
+## Workspace runtime (Live Preview + Terminal)
+
+Both run in the user's browser through StackBlitz WebContainers (`@webcontainer/api`). E2B and `SANDBOX_PROVIDER` were removed; there is no server-side sandbox.
+
+- `lib/webcontainer/manager.ts` — page singleton: boot → mount → `npm install` → `npm run dev`, exposes the server-ready URL and a `jsh` shell. `start()` is idempotent: a second call returns the running URL instead of spawning a duplicate dev server (`EADDRINUSE :::3000`).
+- `lib/webcontainer/tree.ts` — flat `project_files` rows → nested `FileSystemTree`.
+- `hooks/useWebContainer.ts` — boot status machine + streamed process logs.
+- `components/workspace/WorkspaceTerminal.tsx` — xterm shell bound to the container.
+- `GET /api/projects/[id]/workspace-files` — flat file snapshot the browser mounts.
+- COOP `same-origin` + COEP `credentialless` are set only for `/app` and `/:projectId/chat`; `WebContainer.boot({ coep: 'credentialless' })` must stay in sync with those headers.
+
+## Known constraints
+
+- The embedded preview iframe cannot be verified in headless Chromium: third-party Service Worker registration is denied there ("The user denied permission to use Service Worker") and the preview shows StackBlitz's `no-server` page. Container boot, dev server (`STATUS 200` from inside the shell) and the terminal do verify; the iframe needs a real Chrome.
+- Supabase `DATABASE_URL` uses the pooler with `connection_limit=5`. A value of `1` causes Prisma P2024 pool timeouts under parallel API calls.
+- Do not `git add -A` while `.next-prod/` exists: its 138 MB webpack packs are rejected by GitHub and by the Vercel CLI upload.
+
+## Status (2026-11-29)
+
+Shipped on `main` (866d76f, c54d3a0, b3ebcb8) and deployed to Vercel. Verified on production: login, project create, chat round-trip (assistant reply persisted in `messages`), container boot, `npm install`, dev server reachable inside the container, `node -v` → v24.22.2.
+
+Open items: visual check of the preview iframe in a real Chrome, and one full agent turn that writes files then previews them.
