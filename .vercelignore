@@ -3,5 +3,8 @@
 .next-build
 node_modules
 .git
+.vercel
+.openhands
 data
 *.log
+.env*
