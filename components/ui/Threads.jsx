@@ -515,12 +515,16 @@ const Threads = ({
 
   // A WebGL context is the most expensive thing this decoration costs, so skip
   // it on low-memory hardware and for users who asked for reduced motion.
-  const [skipCanvas] = useState(() => {
-    if (typeof window === 'undefined') return false;
+  // Decided after mount to keep server and client markup identical.
+  const [skipCanvas, setSkipCanvas] = useState(false);
+
+  useEffect(() => {
     const memory = navigator.deviceMemory;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    return reducedMotion || (typeof memory === 'number' && memory > 0 && memory < 4);
-  });
+    if (reducedMotion || (typeof memory === 'number' && memory > 0 && memory < 4)) {
+      setSkipCanvas(true);
+    }
+  }, []);
 
   if (skipCanvas) {
     return (

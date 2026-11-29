@@ -2893,7 +2893,7 @@ const persistProjectPreferences = useCallback(
           <ChatSidebar
             projectId={projectId}
             onOpenSettings={(tab) => {
-              setSettingsTab(tab);
+              setSettingsTab(tab as SettingsTab);
               setShowGlobalSettings(true);
             }}
           />

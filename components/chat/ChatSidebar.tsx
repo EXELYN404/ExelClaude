@@ -3,11 +3,47 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MessageSquarePlus, Settings2, Sparkles, KeyRound, BookOpen, SlidersHorizontal, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import type { ComponentType } from 'react';
+import {
+  BookOpen,
+  Bot,
+  Copy,
+  KeyRound,
+  MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Settings2,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
 export type SettingsTab = 'general' | 'knowledge' | 'ai-assistant' | 'environment' | 'services';
+
+export interface SidebarNavItem {
+  id: string;
+  label: string;
+  icon: ComponentType<{ size?: number | string }>;
+}
+
+/** Tabs exposed by the per-project settings panel. */
+export const PROJECT_NAVIGATION: SidebarNavItem[] = [
+  { id: 'ai-assistant', label: 'Models', icon: Bot },
+  { id: 'services', label: 'Keys', icon: KeyRound },
+  { id: 'environment', label: 'Environment', icon: SlidersHorizontal },
+  { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+  { id: 'general', label: 'Settings', icon: Settings2 },
+];
+
+/** Tabs exposed by the workspace-wide settings panel. */
+export const WORKSPACE_NAVIGATION: SidebarNavItem[] = [
+  { id: 'ai-agents', label: 'Models', icon: Bot },
+  { id: 'services', label: 'Keys', icon: KeyRound },
+  { id: 'general', label: 'Settings', icon: Settings2 },
+  { id: 'about', label: 'About', icon: BookOpen },
+];
 
 interface ConversationSummary {
   id: string;
@@ -18,8 +54,15 @@ interface ConversationSummary {
 }
 
 interface ChatSidebarProps {
-  projectId: string;
-  onOpenSettings: (tab: SettingsTab) => void;
+  /** Highlighted conversation; omit on the workspace page where none is open. */
+  projectId?: string;
+  onOpenSettings: (tab: string) => void;
+  navigation?: SidebarNavItem[];
+  onNewChat?: () => void;
+  onOpenProject?: (projectId: string) => void;
+  onRenameProject?: (project: { id: string; name: string }) => void;
+  onDuplicateProject?: (project: { id: string; name: string }) => void;
+  onDeleteProject?: (project: { id: string; name: string }) => void;
 }
 
 function relativeTime(value?: string): string {
@@ -35,7 +78,16 @@ function relativeTime(value?: string): string {
   return `${days}d`;
 }
 
-export default function ChatSidebar({ projectId, onOpenSettings }: ChatSidebarProps) {
+export default function ChatSidebar({
+  projectId,
+  onOpenSettings,
+  navigation = PROJECT_NAVIGATION,
+  onNewChat,
+  onOpenProject,
+  onRenameProject,
+  onDuplicateProject,
+  onDeleteProject,
+}: ChatSidebarProps) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -78,13 +130,17 @@ export default function ChatSidebar({ projectId, onOpenSettings }: ChatSidebarPr
     void loadConversations();
   }, [loadConversations, projectId]);
 
-  const navigation = [
-    { id: 'ai-assistant' as SettingsTab, label: 'Models', icon: Sparkles },
-    { id: 'services' as SettingsTab, label: 'Keys', icon: KeyRound },
-    { id: 'environment' as SettingsTab, label: 'Environment', icon: SlidersHorizontal },
-    { id: 'knowledge' as SettingsTab, label: 'Knowledge', icon: BookOpen },
-    { id: 'general' as SettingsTab, label: 'Settings', icon: Settings2 },
-  ];
+  const openNewChat = () => {
+    if (onNewChat) onNewChat();
+    else router.push('/app');
+  };
+
+  const openProject = (id: string) => {
+    if (onOpenProject) onOpenProject(id);
+    else router.push(`/${id}/chat`);
+  };
+
+  const hasRowActions = Boolean(onRenameProject || onDuplicateProject || onDeleteProject);
 
   if (collapsed) {
     return (
@@ -100,7 +156,7 @@ export default function ChatSidebar({ projectId, onOpenSettings }: ChatSidebarPr
         </button>
         <button
           type="button"
-          onClick={() => router.push('/app')}
+          onClick={openNewChat}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
           title="New chat"
           aria-label="New chat"
@@ -140,7 +196,7 @@ export default function ChatSidebar({ projectId, onOpenSettings }: ChatSidebarPr
 
       <button
         type="button"
-        onClick={() => router.push('/app')}
+        onClick={openNewChat}
         className="mx-3 mt-2 flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
       >
         <MessageSquarePlus size={14} />
@@ -163,22 +219,63 @@ export default function ChatSidebar({ projectId, onOpenSettings }: ChatSidebarPr
                 const active = conversation.id === projectId;
                 return (
                   <motion.li key={conversation.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!active) router.push(`/${conversation.id}/chat`);
-                      }}
-                      className={`group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
+                    <div
+                      className={`group flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors ${
                         active ? 'bg-white/[0.08] text-zinc-100' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                       }`}
-                      title={conversation.name}
                     >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? 'bg-emerald-400' : 'bg-zinc-700'}`} />
-                      <span className="min-w-0 flex-1 truncate">{conversation.name}</span>
-                      <span className="shrink-0 text-[10px] text-zinc-600">
-                        {relativeTime(conversation.lastMessageAt ?? conversation.updatedAt ?? conversation.createdAt)}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!active) openProject(conversation.id);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        title={conversation.name}
+                      >
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? 'bg-emerald-400' : 'bg-zinc-700'}`} />
+                        <span className="min-w-0 flex-1 truncate">{conversation.name}</span>
+                        <span className="shrink-0 text-[10px] text-zinc-600 group-hover:hidden">
+                          {relativeTime(conversation.lastMessageAt ?? conversation.updatedAt ?? conversation.createdAt)}
+                        </span>
+                      </button>
+                      {hasRowActions && (
+                        <span className="hidden shrink-0 items-center gap-1 group-hover:flex">
+                          {onDuplicateProject && (
+                            <button
+                              type="button"
+                              onClick={() => onDuplicateProject({ id: conversation.id, name: conversation.name })}
+                              className="text-zinc-500 transition-colors hover:text-zinc-200"
+                              title="Duplicate / remix"
+                              aria-label={`Duplicate ${conversation.name}`}
+                            >
+                              <Copy size={12} />
+                            </button>
+                          )}
+                          {onRenameProject && (
+                            <button
+                              type="button"
+                              onClick={() => onRenameProject({ id: conversation.id, name: conversation.name })}
+                              className="text-zinc-500 transition-colors hover:text-zinc-200"
+                              title="Rename"
+                              aria-label={`Rename ${conversation.name}`}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                          )}
+                          {onDeleteProject && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteProject({ id: conversation.id, name: conversation.name })}
+                              className="text-zinc-500 transition-colors hover:text-red-400"
+                              title="Delete"
+                              aria-label={`Delete ${conversation.name}`}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </div>
                   </motion.li>
                 );
               })}

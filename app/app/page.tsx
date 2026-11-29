@@ -9,6 +9,7 @@ import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import UserMenu from '@/components/auth/UserMenu';
+import ChatSidebar, { WORKSPACE_NAVIGATION } from '@/components/chat/ChatSidebar';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import Image from 'next/image';
@@ -40,8 +41,7 @@ export default function HomePage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
-  const [globalSettingsTab, setGlobalSettingsTab] = useState<'general' | 'ai-assistant'>('ai-assistant');
-  const [editingProject, setEditingProject] = useState<ProjectSummary | null>(null);
+  const [globalSettingsTab, setGlobalSettingsTab] = useState<'general' | 'ai-agents' | 'services' | 'about'>('ai-agents');
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; project: ProjectSummary | null }>({ isOpen: false, project: null });
   const [isDeleting, setIsDeleting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -79,7 +79,6 @@ export default function HomePage() {
   const [selectedAssistant, setSelectedAssistant] = useState<string>(DEFAULT_ASSISTANT);
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
   const [usingGlobalDefaults, setUsingGlobalDefaults] = useState(true);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cliStatus, setCLIStatus] = useState<CLIStatus>({});
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const selectedAssistantOption = ASSISTANT_OPTIONS[0];
@@ -165,6 +164,7 @@ export default function HomePage() {
   const router = useRouter();
   const prefetchTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const assistantDropdownRef = useRef<HTMLDivElement>(null);
   const modelDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -210,52 +210,6 @@ export default function HomePage() {
       document.removeEventListener('mousedown', handleDocumentClick);
     };
   }, []);
-
-  // Format time for display
-  const formatTime = (dateString: string | null) => {
-    if (!dateString) return 'Never';
-    
-    // Server sends UTC time without 'Z' suffix, so we need to add it
-    // to ensure it's parsed as UTC, not local time
-    let utcDateString = dateString;
-    
-    // Check if the string has timezone info
-    const hasTimezone = dateString.endsWith('Z') || 
-                       dateString.includes('+') || 
-                       dateString.match(/[-+]\d{2}:\d{2}$/);
-    
-    if (!hasTimezone) {
-      // Add 'Z' to indicate UTC
-      utcDateString = dateString + 'Z';
-    }
-    
-    // Parse the date as UTC
-    const date = new Date(utcDateString);
-    const now = new Date();
-    // Calculate the actual time difference
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / (1000 * 60));
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 30) return `${diffDays}d ago`;
-    
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
-      day: 'numeric',
-      year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-    });
-  };
-
-  // Format CLI and model information
-  const formatCliInfo = (cli?: string, model?: string) => {
-    const modelId = normalizeModelForAssistant(sanitizeAssistant(cli), model);
-    const modelLabel = availableModels.find(entry => entry.id === modelId)?.name ?? modelId;
-    return `OpenRouter • ${modelLabel}`;
-  };
 
   const formatFullTime = (dateString: string) => {
     return new Date(dateString).toLocaleString('en-US', {
@@ -396,7 +350,6 @@ export default function HomePage() {
       if (response.ok) {
         showToast('Project updated successfully', 'success');
         await load();
-        setEditingProject(null);
       } else {
         const errorData = await response.json().catch(() => ({ detail: 'Failed to update project' }));
         showToast(errorData.detail || 'Failed to update project', 'error');
@@ -698,198 +651,37 @@ export default function HomePage() {
 
       {/* Content wrapper */}
       <div className="relative z-10 flex h-full w-full">
-        {/* Thin sidebar bar when closed */}
-        <div className={`${sidebarOpen ? 'w-0' : 'w-12'} fixed inset-y-0 left-0 z-40 bg-transparent border-r border-white/10 transition-all duration-300 flex flex-col`}>
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="w-full h-12 flex items-center justify-center text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
-            title="Open sidebar"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </button>
-          
-          {/* Settings button when sidebar is closed */}
-          <div className="mt-auto mb-2">
-            <button
-              onClick={() => setShowGlobalSettings(true)}
-              className="w-full h-12 flex items-center justify-center text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors"
-              title="Settings"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-        
-        {/* Sidebar - Overlay style */}
-        <div className={`${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} fixed inset-y-0 left-0 z-40 w-64 bg-[#09090B]/85 backdrop-blur-2xl border-r border-white/10 transition-transform duration-300`}>
-        <div className="flex flex-col h-full">
-          {/* History header with close button */}
-          <div className="p-3 border-b border-white/10 ">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 px-2 py-1">
-                <h2 className="text-zinc-100 font-medium text-lg">History</h2>
-              </div>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-white rounded transition-colors"
-                title="Close sidebar"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          
-          <div className="flex-1 overflow-y-auto p-2">
-            <div className="space-y-1">
-              {projects.length === 0 ? (
-                <div className="text-center py-8">
-                  <p className="text-zinc-400 text-sm">No conversations yet</p>
-                </div>
-              ) : (
-                projects.map((project) => {
-                  const projectCli = sanitizeAssistant(project.preferredCli);
-                  return (
-                    <div 
-                      key={project.id}
-                      className="group rounded-lg p-2 px-3 transition-all hover:bg-white/[0.05]"
-                  >
-                    {editingProject?.id === project.id ? (
-                      // Edit mode
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const formData = new FormData(e.target as HTMLFormElement);
-                          const newName = formData.get('name') as string;
-                          if (newName.trim()) {
-                            updateProject(project.id, newName.trim());
-                          }
-                        }}
-                        className="space-y-2"
-                      >
-                        <input
-                          name="name"
-                          defaultValue={project.name}
-                          className="w-full rounded-md border border-white/15 bg-white/[0.04] px-2 py-1 text-sm text-zinc-100 outline-none focus:border-white/30 focus:ring-2 focus:ring-white/20"
-                          autoFocus
-                          onBlur={() => setEditingProject(null)}
-                        />
-                        <div className="flex gap-1">
-                          <button
-                            type="submit"
-                            onMouseDown={(e) => e.preventDefault()}
-                            className="rounded-md bg-white px-2 py-1 text-xs font-medium text-black transition-colors hover:bg-zinc-200"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingProject(null)}
-                            className="px-2 py-1 text-xs bg-zinc-600 text-white rounded hover:bg-zinc-500 transition-colors"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      // View mode
-                      <div className="flex items-center justify-between gap-2">
-                        <div 
-                          className="flex-1 cursor-pointer min-w-0"
-                          onClick={() => {
-                            // Pass current model selection when navigating from sidebar
-                            const params = new URLSearchParams();
-                            if (selectedAssistant) params.set('cli', selectedAssistant);
-                            if (selectedModel) params.set('model', selectedModel);
-                            router.push(`/${project.id}/chat${params.toString() ? '?' + params.toString() : ''}`);
-                          }}
-                        >
-                          <h3 className="truncate text-sm text-zinc-200 transition-colors group-hover:text-white">
-                            {project.name.length > 28 ? `${project.name.substring(0, 28)}...` : project.name}
-                          </h3>
-                          <div className="flex items-center gap-2 mt-1">
-                            <div className="text-zinc-400 text-xs">
-                              {formatTime(project.lastMessageAt || project.createdAt)}
-                            </div>
-                            {project.preferredCli && (
-                              <div className="flex items-center gap-1">
-                                <span className="text-zinc-500 text-xs">•</span>
-                                <span className="text-xs text-zinc-500 transition-colors group-hover:text-zinc-400">
-                                  {formatCliInfo(projectCli, project.selectedModel ?? undefined)}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              duplicateProject(project);
-                            }}
-                            className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
-                            title="Duplicate / Remix project"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingProject(project);
-                            }}
-                            className="p-1 text-zinc-500 transition-colors hover:text-white"
-                            title="Edit project name"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                            </svg>
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openDeleteModal(project);
-                            }}
-                            className="p-1 text-zinc-500 hover:text-red-500 transition-colors"
-                            title="Delete project"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-          
-          <div className="p-2 border-t border-white/10 ">
-            <button 
-              onClick={() => setShowGlobalSettings(true)}
-              className="w-full flex items-center gap-2 p-2 text-zinc-400 hover:bg-white/[0.06] hover:text-white rounded-lg transition-all text-sm"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              Settings
-            </button>
-          </div>
-        </div>
-      </div>
-      
-      {/* Main Content - Not affected by sidebar */}
+        <ChatSidebar
+          navigation={WORKSPACE_NAVIGATION}
+          onOpenSettings={(tab) => {
+            setGlobalSettingsTab(tab as 'general' | 'ai-agents' | 'services' | 'about');
+            setShowGlobalSettings(true);
+          }}
+          onNewChat={() => {
+            setPrompt('');
+            setUploadedImages([]);
+            composerRef.current?.focus();
+          }}
+          onOpenProject={(projectId) => {
+            const params = new URLSearchParams();
+            if (selectedAssistant) params.set('cli', selectedAssistant);
+            if (selectedModel) params.set('model', selectedModel);
+            router.push(`/${projectId}/chat${params.toString() ? '?' + params.toString() : ''}`);
+          }}
+          onRenameProject={(project) => {
+            const nextName = window.prompt('Rename project', project.name);
+            if (nextName && nextName.trim() && nextName.trim() !== project.name) {
+              void updateProject(project.id, nextName.trim());
+            }
+          }}
+          onDuplicateProject={(project) => {
+            void duplicateProject({ id: project.id, name: project.name } as ProjectSummary);
+          }}
+          onDeleteProject={(project) => {
+            openDeleteModal({ id: project.id, name: project.name } as ProjectSummary);
+          }}
+        />
+
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex-1 flex items-center justify-center p-8">
           <div className="w-full max-w-4xl">
@@ -950,6 +742,7 @@ export default function HomePage() {
             >
               <div className="relative flex flex-1 items-center">
                 <textarea
+                  ref={composerRef}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ask EXELYN AI to create a blog about..."
@@ -1146,6 +939,7 @@ export default function HomePage() {
       <GlobalSettings
         isOpen={showGlobalSettings}
         onClose={() => setShowGlobalSettings(false)}
+        initialTab={globalSettingsTab}
       />
 
       {/* Delete Project Modal */}
