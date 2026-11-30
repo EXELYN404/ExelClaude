@@ -139,24 +139,23 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
     key: 'groq',
     supportsTools: true,
-    modelId: env('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+    modelId: env('GROQ_MODEL') || 'openai/gpt-oss-120b',
     firstTokenMs: FIRST_TOKEN_MS,
     isConfigured: () => Boolean(env('GROQ_API_KEY')),
     create: openAiCompatible(
       'https://api.groq.com/openai/v1',
       env('GROQ_API_KEY'),
-      env('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+      env('GROQ_MODEL') || 'openai/gpt-oss-120b',
     ),
   },
   {
-    // Same key, second model: gpt-oss-120b stays available when the 70B is not
-    // enabled on the account. Marked unavailable on 404 so it costs one probe.
+    // Same key, second model: the 20B answers while the 120B is rate limited.
     key: 'groq',
     supportsTools: true,
-    modelId: 'openai/gpt-oss-120b',
+    modelId: 'openai/gpt-oss-20b',
     firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')) && !env('GROQ_MODEL'),
-    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-120b'),
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-20b'),
   },
   {
     key: 'openrouter',

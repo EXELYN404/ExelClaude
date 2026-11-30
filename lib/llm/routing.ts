@@ -142,9 +142,14 @@ export function decideRotation(input: {
   contentPublished: boolean;
   attemptsLeft: number;
   error: unknown;
+  /** The caller can rewrite the streamed text under the same message id, so a
+   *  mid-stream provider fault is recoverable instead of fatal. */
+  restartable?: boolean;
 }): RotationDecision {
   if (isPermanentError(input.error)) return { rotate: false, reason: 'permanent-error' };
-  if (input.contentPublished) return { rotate: false, reason: 'stream-already-started' };
+  if (input.contentPublished && !input.restartable) {
+    return { rotate: false, reason: 'stream-already-started' };
+  }
   if (input.attemptsLeft <= 0) return { rotate: false, reason: 'no-attempts-left' };
   return { rotate: true, reason: 'retryable-error' };
 }

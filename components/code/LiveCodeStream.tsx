@@ -24,9 +24,13 @@ const FRAME_MS = 16;
 export function LiveCodeStream({ path, content, action, streamId }: LiveCodeStreamProps) {
   const [visibleChars, setVisibleChars] = useState(0);
   const frameRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // Follow the growing code, but yield the moment the reader scrolls up.
+  const pinnedRef = useRef(true);
   const language = useMemo(() => languageFromPath(path), [path]);
 
   useEffect(() => {
+    pinnedRef.current = true;
     setVisibleChars(0);
     const total = content.length;
     if (total === 0) return;
@@ -44,6 +48,12 @@ export function LiveCodeStream({ path, content, action, streamId }: LiveCodeStre
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     };
   }, [content, streamId]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [visibleChars]);
 
   const progress = content.length === 0 ? 100 : Math.round((visibleChars / content.length) * 100);
   const done = visibleChars >= content.length;
@@ -70,7 +80,14 @@ export function LiveCodeStream({ path, content, action, streamId }: LiveCodeStre
           <span className="w-10 shrink-0 pr-1 text-right tabular-nums">{progress}%</span>
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-2">
+      <div
+        ref={scrollRef}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+        className="min-h-0 flex-1 overflow-auto p-2"
+      >
         <CodeBlock
           code={content}
           language={language}

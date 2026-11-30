@@ -16,9 +16,9 @@ export type BrainLayerKey = 'kilo' | 'cloudflare' | 'mistral' | 'github-models' 
  * next best one in milliseconds.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['groq', 'github-models', 'openrouter', 'mistral', 'cloudflare', 'kilo'],
-  'code-specialist': ['mistral', 'cloudflare', 'kilo', 'openrouter', 'groq', 'github-models'],
-  'agent-architect': ['kilo', 'openrouter', 'cloudflare', 'mistral', 'github-models', 'groq'],
+  'fast-chat': ['groq', 'github-models', 'openrouter', 'cloudflare', 'kilo', 'mistral'],
+  'code-specialist': ['groq', 'kilo', 'cloudflare', 'openrouter', 'github-models', 'mistral'],
+  'agent-architect': ['groq', 'kilo', 'openrouter', 'cloudflare', 'github-models', 'mistral'],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';

@@ -68,11 +68,19 @@ export async function buildRepoMap(workspace: Workspace): Promise<string> {
     .slice(0, MAX_INDEXED_FILES);
   if (files.length === 0) return '';
 
+  // One round trip for the whole map: a per-file read costs a query each and
+  // that delay lands before the first token.
+  const contents: Record<string, string> = workspace.readMany
+    ? await workspace.readMany(files).catch(() => ({}))
+    : Object.fromEntries(
+        await Promise.all(files.map(async (path) => [path, await workspace.read(path).catch(() => '')] as const)),
+      );
+
   const lines: string[] = [];
   let used = 0;
 
   for (const path of files) {
-    const content = await workspace.read(path).catch(() => '');
+    const content = contents[path] ?? '';
     const symbols = content && content.length <= MAX_FILE_BYTES ? collectSymbols(content) : [];
     const line = symbols.length > 0 ? `${path}: ${symbols.join(', ')}` : path;
     if (used + line.length + 1 > MAX_MAP_CHARS) {

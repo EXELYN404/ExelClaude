@@ -44,6 +44,17 @@ export class MemoryWorkspace implements Workspace {
     });
   }
 
+  async readMany(paths: string[]): Promise<Record<string, string>> {
+    if (paths.length === 0) return {};
+    const files = await prisma.projectFile.findMany({
+      where: { projectId: this.projectId, path: { in: paths } },
+      select: { path: true, content: true },
+    });
+    const out: Record<string, string> = {};
+    for (const file of files) out[file.path] = file.content;
+    return out;
+  }
+
   async paths(): Promise<string[]> {
     const files = await prisma.projectFile.findMany({
       where: { projectId: this.projectId },

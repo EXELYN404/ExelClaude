@@ -23,6 +23,8 @@ export interface Workspace {
   /** Every file path in one shot; avoids a query per directory for repo maps. */
   paths?(): Promise<string[]>;
   read(path: string): Promise<string>;
+  /** Bulk read for repo maps: one round trip instead of one per file. */
+  readMany?(paths: string[]): Promise<Record<string, string>>;
   write(path: string, content: string): Promise<void>;
   remove(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;

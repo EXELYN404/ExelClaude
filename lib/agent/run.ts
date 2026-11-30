@@ -51,8 +51,12 @@ import type { LanguageModel } from 'ai';
  * wait for the *first* chunk — an answer that already started is never cut, so
  * this is a stall detector, not a whole-request deadline.
  */
-const CHAT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.CHAT_FIRST_TOKEN_MS ?? 6_000);
-const AGENT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.AGENT_FIRST_TOKEN_MS ?? 8_000);
+const CHAT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.CHAT_FIRST_TOKEN_MS ?? 2_500);
+const AGENT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.AGENT_FIRST_TOKEN_MS ?? 4_000);
+/** A provider that stops mid-stream is treated as dead, not as a slow answer. */
+const STREAM_IDLE_TIMEOUT_MS = Number(process.env.STREAM_IDLE_TIMEOUT_MS ?? 25_000);
+/** Parts that mean the model actually started working, not just connected. */
+const WORK_PART_TYPES = new Set(['reasoning-delta', 'text-delta', 'tool-call', 'tool-input-start']);
 
 /** Chat keeps a short tail of the conversation so the payload stays tiny. */
 const CHAT_HISTORY_MESSAGES = 6;
@@ -230,6 +234,27 @@ function publishStatus(
   });
 }
 
+/**
+ * Bookkeeping must never keep a turn open: a slow GitHub sync or a stalled
+ * database round trip used to leave the activity chip spinning after the
+ * answer had already been rendered.
+ */
+const SETTLE_TIMEOUT_MS = 5_000;
+
+function settle(task: () => Promise<unknown>): Promise<void> {
+  return Promise.race([
+    task().then(
+      () => undefined,
+      () => undefined,
+    ),
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, SETTLE_TIMEOUT_MS);
+      // Node keeps the process alive for pending timers; the turn is done.
+      (timer as { unref?: () => void }).unref?.();
+    }),
+  ]);
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<void> {
   const {
     userId,
@@ -341,6 +366,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       let publishedChars = 0;
 
       let productiveToolCount = 0;
+      let stepError: unknown = null;
       const tools = isChatMode ? undefined : createAgentTools(workspace, {
         onToolStart: async (name, input) => {
           if (name !== 'finish') productiveToolCount += 1;
@@ -440,6 +466,11 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           abortSignal: attemptAbort.signal,
           // A retry on a stalled upstream doubles the wait; rotate instead.
           maxRetries: 0,
+          // The SDK logs a failed inner step and then ends the stream normally,
+          // which used to look like a finished turn that did nothing.
+          onError: ({ error }) => {
+            stepError = error;
+          },
         });
 
         text = '';
@@ -465,7 +496,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           });
         };
 
-        const stream = attempt.textStream[Symbol.asyncIterator]();
+        // `fullStream` (not `textStream`) so reasoning deltas count as the
+        // upstream being alive: gpt-oss thinks before it speaks, and timing the
+        // first *content* token used to abort a healthy provider.
+        const stream = attempt.fullStream[Symbol.asyncIterator]();
         let watchdog: ReturnType<typeof setTimeout> | undefined;
         const first = await Promise.race([
           stream.next(),
@@ -479,21 +513,54 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           attemptAbort.abort();
           throw new Error(`No first token within ${firstTokenBudget}ms`);
         }
-        const ttft = Date.now() - attemptStartedAt;
-        if (candidate.layer) recordGatewayLatency(candidate.layer, ttft);
-        console.log(
-          `[Agent] ttft provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
-            `mode=${mode} ${ttft}ms`,
-        );
 
+        // An open stream is not progress: abort a provider that stops sending
+        // instead of waiting out the whole turn.
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const armIdle = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => attemptAbort.abort(), STREAM_IDLE_TIMEOUT_MS);
+        };
+
+        let ttft: number | null = null;
+        let pendingStepBreak = false;
         let chunk = first;
         while (!chunk.done) {
-          const delta = chunk.value as string;
-          text += delta;
-          publishedChars += delta.length;
-          publishStreaming();
+          armIdle();
+          const part = chunk.value as { type?: string; text?: string; error?: unknown };
+          if (ttft === null && part.type && WORK_PART_TYPES.has(part.type)) {
+            ttft = Date.now() - attemptStartedAt;
+            if (candidate.layer) recordGatewayLatency(candidate.layer, ttft);
+            console.log(
+              `[Agent] ttft provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
+                `mode=${mode} ${ttft}ms`,
+            );
+          }
+          if (part.type === 'start-step') {
+            // Prose from a later step used to run into the previous sentence.
+            pendingStepBreak = text.trim().length > 0;
+          } else if (part.type === 'text-delta') {
+            if (pendingStepBreak) {
+              pendingStepBreak = false;
+              if (!/\n\s*$/.test(text)) {
+                text += '\n\n';
+                publishedChars += 2;
+              }
+            }
+            const delta = part.text ?? '';
+            if (delta) {
+              text += delta;
+              publishedChars += delta.length;
+              publishStreaming();
+            }
+          } else if (part.type === 'error') {
+            throw part.error ?? new Error('Model stream error');
+          }
           chunk = await stream.next();
         }
+        if (idleTimer) clearTimeout(idleTimer);
+
+        if (stepError && !attemptAbort.signal.aborted) throw stepError;
 
         // Weak free models often answer with prose only, or call finish straight
         // away. Neither did any work, so rotate instead of reporting success.
@@ -549,6 +616,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           contentPublished: publishedChars > 0,
           attemptsLeft: maxAttempts - attemptIndex - 1,
           error,
+          // The retry rewrites the same assistant message, so partial text from
+          // a broken upstream does not have to end the turn.
+          restartable: true,
         });
         if (!decision.rotate) {
           failureReason =
@@ -569,6 +639,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           setTimeout(resolve, isChatMode ? 0 : backoffForAttempt(attemptIndex)),
         );
         text = '';
+        publishedChars = 0;
       }
     }
 
@@ -622,27 +693,38 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       }),
     });
 
-    await recordUsageEvent({
-      userId,
-      projectId,
-      requestId,
-      requestedModel: requestedModel ?? null,
-      actualModel: resolvedModelId,
-      inputTokens,
-      outputTokens,
-      status: 'succeeded',
-      durationMs: Date.now() - startedAt,
-    }).catch((error) => {
-      console.warn('[Agent] Failed to record usage:', error);
-    });
-
-    await autoSyncProjectToGitHub(userId, projectId).catch((error) => {
-      console.warn('[Agent] GitHub auto-sync skipped:', error);
-    });
-
-    await markUserRequestAsCompleted(requestId);
-    await updateProjectActivity(projectId);
+    // The turn is over for the user the moment the answer lands. Bookkeeping
+    // below can wait on the database or GitHub, so it must never hold the
+    // "running" chip open.
     publishStatus(projectId, requestId, 'completed');
+
+    await Promise.all([
+      settle(() =>
+        recordUsageEvent({
+          userId,
+          projectId,
+          requestId,
+          requestedModel: requestedModel ?? null,
+          actualModel: resolvedModelId,
+          inputTokens,
+          outputTokens,
+          status: 'succeeded',
+          durationMs: Date.now() - startedAt,
+        }).catch((error) => {
+          console.warn('[Agent] Failed to record usage:', error);
+        }),
+      ),
+      // Chat answers never touch the workspace, so there is nothing to sync.
+      isChatMode
+        ? Promise.resolve()
+        : settle(() =>
+            autoSyncProjectToGitHub(userId, projectId).catch((error) => {
+              console.warn('[Agent] GitHub auto-sync skipped:', error);
+            }),
+          ),
+      settle(() => markUserRequestAsCompleted(requestId)),
+      settle(() => updateProjectActivity(projectId)),
+    ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Agent run failed';
     console.error('[Agent] Run failed:', error);

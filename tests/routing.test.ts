@@ -91,6 +91,12 @@ describe('decideRotation', () => {
     });
   });
 
+  it('rotates after partial content when the caller can restart the stream', () => {
+    expect(
+      decideRotation({ contentPublished: true, attemptsLeft: 2, error: { status: 500 }, restartable: true }),
+    ).toEqual({ rotate: true, reason: 'retryable-error' });
+  });
+
   it('never retries a permanent error', () => {
     expect(decideRotation({ contentPublished: false, attemptsLeft: 3, error: { status: 401 } })).toEqual({
       rotate: false,

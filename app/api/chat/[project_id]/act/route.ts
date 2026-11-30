@@ -192,11 +192,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       lastToolFailed,
     });
 
-    // The workspace only matters for tools; chat answers need no files.
-    if (mode !== 'chat') {
-      await seedWorkspace(project_id);
-    }
-
     const userMessage = await createMessage({
       projectId: project_id,
       role: 'user',
@@ -235,6 +230,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         })
         .catch(() => null),
       updateProjectActivity(project_id),
+      // The workspace only matters for tools; chat answers need no files.
+      mode === 'chat' ? Promise.resolve() : seedWorkspace(project_id).catch(() => undefined),
       project.preferredCli !== cliPreference || project.selectedModel !== selectedModel
         ? updateProject(project_id, { preferredCli: cliPreference, selectedModel }).catch(
             (error) => console.error('[API] Failed to persist project model settings:', error),

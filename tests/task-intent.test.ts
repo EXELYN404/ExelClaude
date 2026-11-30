@@ -45,7 +45,9 @@ describe('BRAIN_PRIORITY', () => {
       expect(new Set(order).size).toBe(6);
     }
     expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('groq');
-    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('mistral');
-    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('kilo');
+    // Groq leads the code and agent profiles: it is the only upstream that
+    // still serves a tool-capable free model on this account.
+    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('groq');
+    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('groq');
   });
 });

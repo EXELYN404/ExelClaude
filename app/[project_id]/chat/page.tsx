@@ -308,6 +308,14 @@ export default function ChatPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [showPreviewLogs, setShowPreviewLogs] = useState(false);
   const [previewLogs, setPreviewLogs] = useState<string[]>([]);
+  const previewLogsRef = useRef<HTMLDivElement | null>(null);
+  const previewLogsPinnedRef = useRef(true);
+
+  useEffect(() => {
+    const el = previewLogsRef.current;
+    if (!el || !previewLogsPinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [previewLogs]);
   const [isLoadingPreviewLogs, setIsLoadingPreviewLogs] = useState(false);
   const [isInspectorActive, setIsInspectorActive] = useState(false);
   const [selectedElement, setSelectedElement] = useState<SelectedPreviewElement | null>(null);
@@ -3064,6 +3072,9 @@ const persistProjectPreferences = useCallback(
                   }
                 }}
                 onAgentActivity={(activity) => {
+                  // The code overlay is a live view of one write; once the turn
+                  // settles it would otherwise cover the shell forever.
+                  if (activity.state !== 'running') setLiveStream(null);
                   setAgentActivity((previous) => ({
                     state: activity.state,
                     message: activity.message ?? null,
@@ -3886,7 +3897,15 @@ const persistProjectPreferences = useCallback(
                             </button>
                           </div>
                         </div>
-                        <div className="flex-1 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed space-y-0.5">
+                        <div
+                          ref={previewLogsRef}
+                          onScroll={(event) => {
+                            const el = event.currentTarget;
+                            previewLogsPinnedRef.current =
+                              el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                          }}
+                          className="flex-1 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed space-y-0.5"
+                        >
                           {previewLogs.length === 0 ? (
                             <div className="text-zinc-400">No logs yet.</div>
                           ) : (

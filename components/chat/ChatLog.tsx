@@ -1444,6 +1444,17 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
 
     const isFinalUpdate = !chatMessage.isStreaming || chatMessage.isFinal;
 
+    // Safety net for the activity chip: a missed `completed` status (SSE
+    // reconnect, frozen serverless invocation) used to leave it counting
+    // forever, so the final assistant message settles it too.
+    if (isFinalUpdate && chatMessage.role === 'assistant') {
+      onAgentActivity?.({
+        state: 'completed',
+        message: null,
+        requestId: chatMessage.requestId ?? null,
+      });
+    }
+
     if (messageId && pendingMessageIds.current.has(messageId) && !isFinalUpdate) {
       console.debug(`[ChatLog] Message already pending processing: ID=${messageId}`);
       return;
@@ -1551,6 +1562,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
     activeTransport,
     trackMessageLifecycle,
     ensureStableMessageId,
+    onAgentActivity,
   ]);
 
   const handleRealtimeStatus = useCallback(
