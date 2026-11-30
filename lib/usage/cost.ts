@@ -57,6 +57,21 @@ export function estimateCost(
   return { costUsd: cost, source: 'provider-pricing' };
 }
 
+/**
+ * Pricing to bill a served model at. The catalog wins; a model from the
+ * built-in free tier is priced at zero when the catalog has no entry for it,
+ * because that tier only ever routes to free endpoints.
+ */
+export function resolvePricing(
+  catalogPricing: ModelPricing | null | undefined,
+  modelId: string | null | undefined,
+  freeTierModelIds: ReadonlySet<string>,
+): ModelPricing | null {
+  if (catalogPricing) return catalogPricing;
+  if (modelId && freeTierModelIds.has(modelId)) return { prompt: 0, completion: 0 };
+  return null;
+}
+
 export function formatUsd(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'Unknown';
   if (value === 0) return '$0.00';

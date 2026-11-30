@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateCost, formatUsd, parsePricing } from '@/lib/usage/cost';
+import { estimateCost, formatUsd, parsePricing, resolvePricing } from '@/lib/usage/cost';
 
 describe('estimateCost', () => {
   it('reports a verified free model as exactly zero', () => {
@@ -53,5 +53,23 @@ describe('formatUsd', () => {
     expect(formatUsd(0.0004)).toBe('$0.0004');
     expect(formatUsd(0.25)).toBe('$0.250');
     expect(formatUsd(3.5)).toBe('$3.50');
+  });
+});
+
+describe('resolvePricing', () => {
+  const freeTier = new Set(['kilo-auto/free']);
+
+  it('prefers the catalog rate when the model is listed there', () => {
+    const catalog = { prompt: 0.000001, completion: 0.000002 };
+    expect(resolvePricing(catalog, 'kilo-auto/free', freeTier)).toBe(catalog);
+  });
+
+  it('prices an unlisted free-tier model at zero', () => {
+    expect(resolvePricing(null, 'kilo-auto/free', freeTier)).toEqual({ prompt: 0, completion: 0 });
+  });
+
+  it('stays unknown for a model outside the free tier', () => {
+    expect(resolvePricing(null, 'some/paid-model', freeTier)).toBeNull();
+    expect(resolvePricing(null, null, freeTier)).toBeNull();
   });
 });

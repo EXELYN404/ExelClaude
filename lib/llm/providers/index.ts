@@ -25,6 +25,15 @@ export const PROVIDERS: GatewayProvider[] = [
   openRouterProvider,
 ];
 
+/**
+ * Every upstream model the Auto-Free tier can route to. Usage accounting uses
+ * this to know that a served model is free even when the OpenRouter catalog
+ * does not list it.
+ */
+export const FREE_TIER_MODEL_IDS: ReadonlySet<string> = new Set(
+  PROVIDERS.flatMap((provider) => provider.models.map((model) => model.id)),
+);
+
 /** `GATEWAY_ORDER=zai,groq` — a comma list of provider keys, trimmed, lowercased. */
 export function parseProviderList(raw: string | undefined): string[] {
   if (!raw) return [];

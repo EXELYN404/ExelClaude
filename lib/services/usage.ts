@@ -1,7 +1,9 @@
 import 'server-only';
 
 import { prisma } from '@/lib/db/client';
+import { FREE_TIER_MODEL_IDS } from '@/lib/llm/providers';
 import { getModelPricing } from '@/lib/llm/openrouter';
+import { resolvePricing, type ModelPricing } from '@/lib/usage/cost';
 import { buildUsageRow, type UsageRowInput } from '@/lib/usage/record';
 import { DAY_MS, normalizeRange, type UsageRange } from '@/lib/usage/range';
 
@@ -92,14 +94,15 @@ async function addToRollingCounters(userId: string, inputTokens: number, outputT
  * from that model's advertised rates at write time.
  */
 export async function recordUsageEvent(input: UsageEventInput): Promise<void> {
-  let pricing = null;
+  let catalogPricing: ModelPricing | null = null;
   if (input.actualModel) {
     try {
-      pricing = await getModelPricing(input.actualModel);
+      catalogPricing = await getModelPricing(input.actualModel);
     } catch {
-      pricing = null;
+      catalogPricing = null;
     }
   }
+  const pricing = resolvePricing(catalogPricing, input.actualModel, FREE_TIER_MODEL_IDS);
 
   const row = buildUsageRow(input, pricing);
   await prisma.llmUsageEvent.create({ data: row });
