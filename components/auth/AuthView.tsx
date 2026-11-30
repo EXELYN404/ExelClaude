@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { describeAuthError } from '@/lib/auth/errors';
 import Threads from '@/components/ui/Threads';
 
 type AuthMode = 'login' | 'register';
@@ -58,7 +59,7 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
       if (provider === 'google') await signInWithGoogle('/app');
       else await signInWithGitHub('/app');
     } catch (oauthError) {
-      setError(oauthError instanceof Error ? oauthError.message : 'Could not start sign-in.');
+      setError(describeAuthError(oauthError instanceof Error ? oauthError.message : null, provider));
       setBusy(null);
     }
   };
