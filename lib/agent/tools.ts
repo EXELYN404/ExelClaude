@@ -44,12 +44,34 @@ function truncate(value: string, limit = 20_000): string {
   return value.length > limit ? `${value.slice(0, limit)}\n…[truncated]` : value;
 }
 
-export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks = {}) {
+const READ_ONLY_TOOLS = new Set(['list_files', 'read_file', 'repo_map', 'search_files']);
+
+/**
+ * A turn's memo. Weak free models re-read the same four files over and over
+ * because a rotated attempt loses the earlier results; replaying the recorded
+ * answer costs nothing and breaks the loop.
+ */
+export type ToolMemo = Map<string, string>;
+
+export function createAgentTools(
+  workspace: Workspace,
+  callbacks: ToolCallbacks = {},
+  memo: ToolMemo = new Map(),
+) {
   const wrap = <T>(name: string, fn: (input: T) => Promise<string>) =>
     async (input: T): Promise<string> => {
+      const key = `${name}:${JSON.stringify(input ?? {})}`;
+      if (READ_ONLY_TOOLS.has(name)) {
+        const cached = memo.get(key);
+        if (cached !== undefined) {
+          return `You already ran this exact call in this turn. Do not repeat it — here is the same result:\n${cached}`;
+        }
+      }
       await callbacks.onToolStart?.(name, input);
       try {
         const output = await fn(input);
+        if (READ_ONLY_TOOLS.has(name)) memo.set(key, output);
+        else memo.clear();
         await callbacks.onToolFinish?.(name, output, false);
         return output;
       } catch (error) {

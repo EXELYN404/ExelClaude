@@ -40,9 +40,46 @@ export function isGatewayModelUnavailable(layer: GatewayLayer): boolean {
 
 export function markGatewayModelUnavailable(layer: GatewayLayer, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  if (/404|model_not_found|model not found|does not exist|decommission|invalid model/i.test(message)) {
+  if (
+    /404|model_not_found|model not found|does not exist|decommission|invalid model|402|payment required|billing|subscription/i.test(
+      message,
+    )
+  ) {
     unavailableModels.add(`${layer.key}:${layer.modelId}`);
   }
+}
+
+/**
+ * First-token latency of the last successful answer per layer. A measured layer
+ * outranks an unmeasured one, so the chain self-tunes to whatever upstream is
+ * actually fast right now instead of trusting a static order.
+ */
+const layerLatency = new Map<string, { ttftMs: number; at: number }>();
+const LATENCY_TTL_MS = 10 * 60 * 1000;
+const UNMEASURED_SCORE = 5_000;
+
+export function recordGatewayLatency(layer: GatewayLayer, ttftMs: number): void {
+  layerLatency.set(`${layer.key}:${layer.modelId}`, { ttftMs, at: Date.now() });
+}
+
+/**
+ * A layer that timed out or errored is pushed behind every measured layer for
+ * two minutes. Without this a slow upstream keeps its static rank and burns its
+ * whole first-token budget again on every step.
+ */
+const FAILURE_PENALTY_MS = 60_000;
+const FAILURE_TTL_MS = 2 * 60 * 1000;
+
+export function recordGatewayFailure(layer: GatewayLayer): void {
+  layerLatency.set(`${layer.key}:${layer.modelId}`, { ttftMs: FAILURE_PENALTY_MS, at: Date.now() });
+}
+
+function latencyScore(layer: GatewayLayer): number {
+  const entry = layerLatency.get(`${layer.key}:${layer.modelId}`);
+  if (!entry) return UNMEASURED_SCORE;
+  const ttl = entry.ttftMs >= FAILURE_PENALTY_MS ? FAILURE_TTL_MS : LATENCY_TTL_MS;
+  if (Date.now() - entry.at > ttl) return UNMEASURED_SCORE;
+  return entry.ttftMs;
 }
 
 function openAiCompatible(
@@ -152,9 +189,11 @@ export function gatewayLayersFor(
   const rank = new Map(BRAIN_PRIORITY[profile].map((key, index) => [key, index]));
   const ordered = GATEWAY_LAYERS.filter(
     (layer) => layer.isConfigured() && !isGatewayModelUnavailable(layer),
-  ).sort(
-    (a, b) => (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99),
-  );
+  ).sort((a, b) => {
+    const byLatency = latencyScore(a) - latencyScore(b);
+    if (byLatency !== 0) return byLatency;
+    return (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99);
+  });
   if (!options.toolsOnly) return ordered;
   return [
     ...ordered.filter((layer) => layer.supportsTools),

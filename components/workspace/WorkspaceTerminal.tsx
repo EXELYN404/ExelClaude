@@ -70,6 +70,17 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
       fit.fit();
 
       termRef.current = term;
+
+      // Follow new output only while the user is already at the bottom, so a
+      // manual scroll up (reading earlier output) is not yanked away.
+      const write = (data: string) => {
+        const buffer = term.buffer.active;
+        const atBottom = buffer.baseY - buffer.viewportY <= 2;
+        term.write(data, () => {
+          if (atBottom && !disposed) term.scrollToBottom();
+        });
+      };
+
       term.write(
         webcontainerManager.runtimeMode === 'server'
           ? '\x1b[38;5;245mEXELYN AI terminal — server sandbox (16 GB RAM)\x1b[0m\r\n'
@@ -80,7 +91,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
 
       try {
         await webcontainerManager.attachShell(term.cols, term.rows, (data) => {
-          if (!disposed) term.write(data);
+          if (!disposed) write(data);
         });
         attachedRef.current = true;
       } catch (error) {

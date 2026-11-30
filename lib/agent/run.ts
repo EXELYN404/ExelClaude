@@ -23,7 +23,7 @@ import {
 } from '@/lib/services/user-requests';
 import { updateProjectActivity } from '@/lib/services/project';
 import { autoSyncProjectToGitHub, pushWorkspaceToGitHub } from '@/lib/services/github';
-import { createAgentTools } from './tools';
+import { createAgentTools, type ToolMemo } from './tools';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
 import {
@@ -37,6 +37,8 @@ import {
   gatewayCandidates,
   hasAnyGateway,
   markGatewayModelUnavailable,
+  recordGatewayFailure,
+  recordGatewayLatency,
   neutralizeGatewayError,
   type GatewayLayer,
 } from '@/lib/llm/gateways';
@@ -275,11 +277,18 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     // The branded model leads with every configured gateway in priority order,
     // then OpenRouter's free rotation, so one upstream outage never ends a turn.
+    // A layer that cannot emit native tool calls cannot drive the agent: it
+    // answers in prose or leaks the call as JSON text. Leave it out of agent
+    // turns entirely and keep it for chat, where prose is the point.
+    const gatewayChain = gatewayCandidates({ toolsOnly: !isChatMode, profile: brainProfile }).filter(
+      (candidate) => isChatMode || candidate.supportsTools,
+    );
+    // The branded model is served by the gateway chain alone: appending the
+    // OpenRouter catalogue here added up to five extra candidates with no
+    // layer, no denylist and an 8s budget each, so one bad step could burn a
+    // minute before it gave up.
     const candidates: Candidate[] = wantsExelyn
-      ? [
-          ...gatewayCandidates({ toolsOnly: !isChatMode, profile: brainProfile }),
-          ...(await resolveModelCandidates(requested === EXELYN_FREE_MODEL_ID ? null : requested)),
-        ]
+      ? gatewayChain
       : await resolveModelCandidates(requested);
     if (candidates.length === 0) {
       throw new Error('No OpenRouter models are available right now. Please try again shortly.');
@@ -319,6 +328,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     ] as never;
 
     const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);
+    // One memo per turn: a rotated attempt must not re-read what the previous
+    // one already read.
+    const turnToolMemo: ToolMemo = new Map();
     let failureReason: string | null = null;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       const candidate = candidates[attemptIndex];
@@ -397,7 +409,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           publishStatus(projectId, requestId, 'running', decision === 'approved' ? 'Approved by user' : 'Rejected by user');
           return decision === 'approved';
         },
-      });
+      }, turnToolMemo);
 
       try {
         recordModelRequest(candidate.id);
@@ -468,6 +480,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           throw new Error(`No first token within ${firstTokenBudget}ms`);
         }
         const ttft = Date.now() - attemptStartedAt;
+        if (candidate.layer) recordGatewayLatency(candidate.layer, ttft);
         console.log(
           `[Agent] ttft provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
             `mode=${mode} ${ttft}ms`,
@@ -506,7 +519,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       } catch (error) {
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
-        if (candidate.layer) markGatewayModelUnavailable(candidate.layer, error);
+        if (candidate.layer) {
+          markGatewayModelUnavailable(candidate.layer, error);
+          recordGatewayFailure(candidate.layer);
+        }
         console.log(
           `[Agent] fail provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
             `mode=${mode} ${Date.now() - attemptStartedAt}ms error=${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`,
@@ -665,6 +681,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     }
 
     await markUserRequestAsFailed(requestId, message).catch(() => undefined);
+    // The client keeps its composer locked while a status is 'running', so a
+    // failed turn must publish a terminal status as well as the error.
+    publishStatus(projectId, requestId, 'failed', message);
     streamManager.publish(projectId, {
       type: 'error',
       error: message,
