@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import Threads from '@/components/ui/Threads';
+import { WorkspaceDemo } from './WorkspaceDemo';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -12,7 +13,6 @@ import {
   ChevronRight,
   Cloud,
   Code2,
-  CornerDownLeft,
   Database,
   GitBranch,
   Github,
@@ -42,24 +42,6 @@ const models = [
   { name: 'Cursor', icon: '/cursor.png' },
   { name: 'Qwen', icon: '/qwen.png' },
   { name: 'GLM', icon: '/glm.svg' },
-];
-
-const prompts = [
-  {
-    text: 'Build a multi-tenant CRM with Supabase auth, teams, and row-level security.',
-    step: 'Writing auth, RLS, and workspace schema',
-    files: ['app/page.tsx', 'lib/auth/guards.ts', 'supabase/migrations/001_rls.sql'],
-  },
-  {
-    text: 'Create a SaaS analytics dashboard with charts, billing, and invite flows.',
-    step: 'Composing dashboard routes and Stripe billing',
-    files: ['app/dashboard/page.tsx', 'components/charts/revenue.tsx', 'lib/billing.ts'],
-  },
-  {
-    text: 'Ship a fast portfolio with MDX writing, dark mode, and image previews.',
-    step: 'Generating MDX pipeline and preview assets',
-    files: ['app/writing/page.tsx', 'lib/mdx.ts', 'public/og/portfolio.png'],
-  },
 ];
 
 const steps = [
@@ -115,201 +97,6 @@ function RevealObserver() {
 
 function Logo({ className = 'h-8 w-auto' }: { className?: string }) {
   return <Image src="/exelyn-logo.svg" alt="EXELYN AI" width={180} height={40} className={className} priority />;
-}
-
-function WindowChrome() {
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
-      <span className="h-2.5 w-2.5 rounded-full bg-white/10" />
-      <span className="h-2.5 w-2.5 rounded-full bg-white/10" />
-    </div>
-  );
-}
-
-function AgentPreview() {
-  const [index, setIndex] = useState(0);
-  const [tab, setTab] = useState<'agent' | 'files' | 'preview'>('agent');
-  const [paused, setPaused] = useState(false);
-  const current = prompts[index];
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = window.setInterval(() => setIndex((value) => (value + 1) % prompts.length), 4800);
-    return () => window.clearInterval(timer);
-  }, [paused]);
-
-  return (
-    <div
-      className="glass-panel-strong relative overflow-hidden rounded-[26px] p-2.5 sm:p-3"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-    >
-      <div className="pointer-events-none absolute -inset-x-20 -top-24 h-52 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.12),transparent_68%)] blur-2xl" />
-      <div className="relative overflow-hidden rounded-[20px] border border-white/[0.07] bg-[#070708]/90">
-        <div className="flex items-center justify-between border-b border-white/[0.07] px-3.5 py-3">
-          <div className="flex items-center gap-3">
-            <WindowChrome />
-            <span className="hidden text-[11px] font-medium tracking-wide text-zinc-500 sm:inline">exelyn / workspace</span>
-          </div>
-          <div className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] p-1">
-            {(['agent', 'files', 'preview'] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setTab(item)}
-                className={`rounded-full px-2.5 py-1 text-[10px] font-medium capitalize transition ${
-                  tab === item
-                    ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-3 p-3.5 sm:grid-cols-[1.15fr_0.85fr] sm:p-4">
-          <div className="min-h-[250px] rounded-2xl border border-white/[0.07] bg-black/25 p-3.5">
-            {tab === 'agent' && (
-              <div key={index} >
-                <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.18em] text-zinc-500">
-                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-white" />
-                  Agent run
-                </div>
-                <p className="mt-3 text-[13px] leading-6 text-zinc-200">{current.text}</p>
-                <div className="mt-4 space-y-2.5">
-                  {['Read the workspace', 'Scaffold the app shell', current.step, 'Run preview and sync files'].map(
-                    (label, stepIndex) => (
-                      <div key={label} className="flex items-center gap-2.5 text-[11px]">
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                            stepIndex < 2
-                              ? 'border-white/20 bg-white/10 text-white'
-                              : stepIndex === 2
-                                ? 'border-white/25 bg-white/5 text-white'
-                                : 'border-white/10 text-zinc-600'
-                          }`}
-                        >
-                          {stepIndex < 2 ? (
-                            <Check size={9} />
-                          ) : stepIndex === 2 ? (
-                            <span className="h-1 w-1 rounded-full bg-white" />
-                          ) : null}
-                        </span>
-                        <span className={stepIndex <= 2 ? 'text-zinc-300' : 'text-zinc-600'}>{label}</span>
-                      </div>
-                    ),
-                  )}
-                </div>
-                <div className="mt-4 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-2 font-mono text-[10px] text-zinc-500">
-                  <span className="text-zinc-300">write_file</span> app/page.tsx
-                  <span className="mx-2 text-zinc-700">·</span>
-                  <span className="text-zinc-300">run_command</span> npm run dev
-                </div>
-              </div>
-            )}
-
-            {tab === 'files' && (
-              <div key={`files-${index}`} className="font-mono text-[11px]">
-                <div className="mb-2 flex items-center gap-2 text-zinc-500">
-                  <Layers size={12} /> project files
-                </div>
-                <div className="space-y-1.5">
-                  {current.files.map((file, fileIndex) => (
-                    <div
-                      key={file}
-                      className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${
-                        fileIndex === 0 ? 'bg-white/[0.07] text-zinc-100' : 'text-zinc-500'
-                      }`}
-                    >
-                      <Code2 size={11} />
-                      <span className="truncate">{file}</span>
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-2 px-2 py-1.5 text-zinc-600">
-                    <span className="h-1 w-1 rounded-full bg-zinc-700" />
-                    <span>+ 14 generated files</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {tab === 'preview' && (
-              <div key={`preview-${index}`} className="overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.02]">
-                <div className="flex items-center justify-between border-b border-white/[0.06] px-2.5 py-2">
-                  <div className="flex items-center gap-1.5 text-[9px] text-zinc-500">
-                    <Globe2 size={10} /> preview.e2b.dev
-                  </div>
-                  <span className="flex items-center gap-1 rounded-full border border-white/10 px-1.5 py-0.5 text-[8px] text-zinc-300">
-                    <span className="h-1 w-1 rounded-full bg-white" /> live
-                  </span>
-                </div>
-                <div className="p-3">
-                  <div className="h-2 w-16 rounded-full bg-white/20" />
-                  <div className="mt-3 h-5 w-4/5 rounded bg-white/10" />
-                  <div className="mt-2 h-5 w-3/5 rounded bg-white/[0.07]" />
-                  <div className="mt-3 flex gap-1.5">
-                    <div className="h-5 w-16 rounded bg-white/80" />
-                    <div className="h-5 w-14 rounded border border-white/10" />
-                  </div>
-                  <div className="mt-3 grid grid-cols-3 gap-1.5">
-                    {[0, 1, 2].map((item) => (
-                      <div key={item} className="h-10 rounded border border-white/[0.06] bg-white/[0.03]" />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-                <GitBranch size={11} /> delivery
-              </div>
-              <div className="mt-2.5 space-y-2 font-mono text-[10px]">
-                <div className="flex items-center justify-between gap-2 text-zinc-500">
-                  <span>branch</span>
-                  <span className="text-zinc-300">main</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-zinc-500">
-                  <span>commit</span>
-                  <span className="text-zinc-300">a91f0c2</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-zinc-400">
-                  <Check size={10} className="text-white" /> ready to push
-                </div>
-              </div>
-            </div>
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-                <ShieldCheck size={11} /> isolated
-              </div>
-              <p className="mt-2 text-[10px] leading-4 text-zinc-400">
-                WebContainer that runs inside your own browser tab.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="border-t border-white/[0.07] p-3">
-          <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2.5">
-            <span className="flex h-5 w-5 items-center justify-center rounded-md border border-white/10 bg-white/[0.04]">
-              <CornerDownLeft size={10} className="text-zinc-300" />
-            </span>
-            <span key={`prompt-${index}`} className="caret min-w-0 flex-1 truncate text-[11px] text-zinc-400">
-              {current.text}
-            </span>
-            <span className="hidden rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500 sm:inline">
-              ⌘↵
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function FeatureCard({
@@ -557,7 +344,7 @@ export default function LandingPage() {
                 <span className="flex items-center gap-1.5"><Zap size={10} /> 38s to preview</span>
               </div>
               <div className="hero-enter" style={{ animationDelay: '380ms' }}>
-                <AgentPreview />
+                <WorkspaceDemo />
               </div>
               <div className="pointer-events-none absolute inset-x-10 -bottom-10 h-24 rounded-full bg-white/[0.05] blur-3xl" />
             </div>
