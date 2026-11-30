@@ -8,7 +8,7 @@ import { prisma } from '@/lib/db/client';
 import type { Project, CreateProjectInput, UpdateProjectInput } from '@/types/backend';
 import { normalizeModelId, getDefaultModelForCli } from '@/lib/constants/cliModels';
 
-function mapProject(project: Record<string, unknown>): Project {
+export function mapProject(project: Record<string, unknown>): Project {
   const typed = project as unknown as Project & { preferredCli?: string | null; selectedModel?: string | null };
   return {
     ...typed,

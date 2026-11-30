@@ -293,12 +293,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         }).catch(() => [])
       : Promise.resolve([]);
 
-    const config = await resolveUserLlmConfig(userId, cliSource);
-    mark('llm-config');
     const requested = requestedModel?.trim();
     const wantsExelyn =
       (hasExelynFreeKey() || hasAnyGateway()) &&
       (!requested || requested === 'auto' || requested === EXELYN_FREE_MODEL_ID);
+    // The branded model is served by the gateway chain, which never touches the
+    // user's own key, so its turns can skip the credential lookup (3.5s in prod).
+    const config = wantsExelyn ? null : await resolveUserLlmConfig(userId, cliSource);
+    mark('llm-config');
 
     if (!config && !wantsExelyn) {
       throw new Error(

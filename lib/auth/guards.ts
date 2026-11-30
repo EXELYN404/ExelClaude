@@ -64,8 +64,10 @@ async function ensureUserRecord(user: User) {
 }
 
 export async function getAuthUser(): Promise<User | null> {
+  const startedAt = Date.now();
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.getUser();
+  console.log(`[Timing] auth ${Date.now() - startedAt}ms`);
   if (error) return null;
   return data.user ?? null;
 }
@@ -78,10 +80,15 @@ export async function requireUser() {
 }
 
 export async function requireProjectAccess(projectId: string) {
-  const { user, profile } = await requireUser();
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, userId: user.id },
-  });
+  const user = await getAuthUser();
+  if (!user) throw new UnauthorizedError();
+  // The profile upsert and the project lookup do not depend on each other.
+  const startedAt = Date.now();
+  const [profile, project] = await Promise.all([
+    ensureUserRecord(user),
+    prisma.project.findFirst({ where: { id: projectId, userId: user.id } }),
+  ]);
+  console.log(`[Timing] profile+project ${Date.now() - startedAt}ms`);
   if (!project) throw new NotFoundError('Project not found');
   return { user, profile, project };
 }

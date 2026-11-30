@@ -9,8 +9,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { waitUntil } from '@vercel/functions';
-import { requireProjectAccess } from '@/lib/auth/guards';
-import { getProjectById, updateProject, updateProjectActivity } from '@/lib/services/project';
+import { isHttpError, requireProjectAccess } from '@/lib/auth/guards';
+import { mapProject, updateProject, updateProjectActivity } from '@/lib/services/project';
 import { createMessage } from '@/lib/services/message';
 import { AUTO_FREE_MODEL_ID } from '@/lib/llm/openrouter';
 import { streamManager } from '@/lib/services/stream';
@@ -146,9 +146,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     // Auth, the project row and the two lookups routing needs are independent:
     // awaiting them one by one cost several seconds before the model started.
-    const [{ user }, project, existingRequest, recentToolMessages] = await Promise.all([
+    const [{ user, project: projectRow }, existingRequest, recentToolMessages] = await Promise.all([
       requireProjectAccess(project_id),
-      getProjectById(project_id),
       // A client-provided request id must never address another tenant's row.
       prisma.userRequest.findUnique({
         where: { id: requestedRequestId },
@@ -171,9 +170,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     ]);
     mark('auth+project');
 
-    if (!project) {
-      return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 });
-    }
+    const project = mapProject(projectRow as unknown as Record<string, unknown>);
 
     const selectedModel =
       coerceString(body.selectedModel) ??
@@ -324,6 +321,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       { headers: { [BRAIN_PROFILE_HEADER]: brainProfile } },
     );
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
     console.error('[API] Failed to start AI execution:', error);
     return NextResponse.json(
       {
