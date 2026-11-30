@@ -10,12 +10,18 @@ export interface GithubState {
   branch: string | null;
 }
 
+const NO_INVENTION =
+  'Fakta repository HANYA boleh diambil dari blok ini. Jangan pernah menyebut nama repo, owner, atau branch ' +
+  'yang tidak tertulis di sini, dan jangan mengaku sudah membaca isi repo atau menjalankan git/ls.';
+
 export function buildGithubContext(state: GithubState): string {
   if (!state.connected) {
     return [
       '## GitHub',
-      'GitHub belum terhubung untuk akun ini. Jangan mengaku sudah membuat atau mengirim ke repository.',
-      'Kalau pengguna ingin menyimpan kode ke GitHub, minta mereka login dengan GitHub lewat tombol di header workspace.',
+      'GitHub belum terhubung untuk akun ini, jadi project ini tidak tertaut ke repository mana pun.',
+      'Kalau pengguna bertanya repo mana yang dipakai, jawab bahwa belum ada repo yang tertaut dan tawarkan untuk menghubungkan GitHub.',
+      'Jangan mengaku sudah membuat atau mengirim ke repository.',
+      NO_INVENTION,
     ].join('\n');
   }
 
@@ -28,6 +34,7 @@ export function buildGithubContext(state: GithubState): string {
       '2. Sebelum melanjutkan pekerjaan besar, tawarkan pilihan ke pengguna: (a) buat repository baru sekarang, atau (b) tetap di workspace lokal.',
       '3. Kalau pengguna setuju atau meminta repo baru, langsung panggil `create_repo` dengan nama repo yang masuk akal (slug huruf kecil dan tanda hubung). Tool itu yang membuat repo, mengisi commit awal, dan menautkannya ke project.',
       '4. Setelah `create_repo` sukses, sebutkan URL repo yang dikembalikan tool.',
+      NO_INVENTION,
     ].join('\n');
   }
 
@@ -35,6 +42,7 @@ export function buildGithubContext(state: GithubState): string {
     '## GitHub',
     `Repository: ${state.owner}/${state.repo}${state.branch ? ` (branch ${state.branch})` : ''}.`,
     'Gunakan `github_push` untuk commit/push perubahan. Jangan memanggil `create_repo` lagi kecuali pengguna meminta repository baru yang berbeda.',
+    NO_INVENTION,
   ].join('\n');
 }
 

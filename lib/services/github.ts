@@ -34,17 +34,23 @@ export class GitHubError extends Error {
 function translateGitHubError(error: unknown): never {
   const status = (error as { status?: number }).status;
   const message = error instanceof Error ? error.message : 'GitHub request failed';
-  if (status === 401) {
-    throw new GitHubError('GitHub authorization expired. Sign in with GitHub again.', 401);
+  // "Bad credentials" reaches us as a 401 without the status field in some
+  // Octokit versions, so the message alone has to be enough to detect it.
+  const expired = status === 401 || /bad credentials|requires authentication/i.test(message);
+  if (expired) {
+    throw new GitHubError(
+      'Koneksi GitHub sudah kedaluwarsa. Hubungkan ulang lewat tombol GitHub di header workspace.',
+      401,
+    );
   }
   if (status === 403) {
     throw new GitHubError(
-      'GitHub denied the request. Make sure the app has the "repo" scope and the token has not expired.',
+      'GitHub menolak permintaan. Pastikan izin "repo" diberikan dan token belum kedaluwarsa.',
       403,
     );
   }
   if (status === 404) {
-    throw new GitHubError('GitHub repository not found', 404);
+    throw new GitHubError('Repository GitHub tidak ditemukan.', 404);
   }
   if (status === 422) {
     throw new GitHubError(message, 422);
@@ -148,22 +154,26 @@ export async function getGithubRepositoryDetails(
 }
 
 export async function listUserRepositories(userId: string) {
-  const { octokit } = await getOctokitForUser(userId);
-  const { data } = await octokit.rest.repos.listForAuthenticatedUser({
-    per_page: 100,
-    sort: 'updated',
-  });
+  try {
+    const { octokit } = await getOctokitForUser(userId);
+    const { data } = await octokit.rest.repos.listForAuthenticatedUser({
+      per_page: 100,
+      sort: 'updated',
+    });
 
-  return data.map((repo) => ({
-    fullName: repo.full_name,
-    owner: repo.owner.login,
-    name: repo.name,
-    private: repo.private,
-    defaultBranch: repo.default_branch,
-    htmlUrl: repo.html_url,
-    description: repo.description,
-    updatedAt: repo.updated_at,
-  }));
+    return data.map((repo) => ({
+      fullName: repo.full_name,
+      owner: repo.owner.login,
+      name: repo.name,
+      private: repo.private,
+      defaultBranch: repo.default_branch,
+      htmlUrl: repo.html_url,
+      description: repo.description,
+      updatedAt: repo.updated_at,
+    }));
+  } catch (error) {
+    translateGitHubError(error);
+  }
 }
 
 export async function linkProjectToGitHub(

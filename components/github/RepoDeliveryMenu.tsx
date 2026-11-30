@@ -66,6 +66,7 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
   const [pushing, setPushing] = useState(false);
   const [pushResult, setPushResult] = useState<{ text: string; url?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
 
   const loadConnection = useCallback(async (): Promise<Connection | null> => {
     setLoadingConnection(true);
@@ -86,10 +87,14 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
   const loadRepos = useCallback(async () => {
     setLoadingRepos(true);
     setError(null);
+    setNeedsReconnect(false);
     try {
       const response = await fetch(`${API_BASE}/api/github/repos`, { cache: 'no-store' });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload?.message || payload?.error || 'Could not load repositories');
+      if (!response.ok) {
+        setNeedsReconnect(response.status === 401);
+        throw new Error(payload?.message || payload?.error || 'Could not load repositories');
+      }
       setRepos(Array.isArray(payload.repositories) ? payload.repositories : []);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load repositories');
@@ -395,7 +400,17 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
               )}
               {error && (
                 <div className="flex items-start gap-1.5 rounded-md border border-red-900/60 bg-red-950/30 px-2 py-1.5 text-[11px] text-red-300">
-                  <AlertCircle size={11} className="mt-0.5 shrink-0" /> <span>{error}</span>
+                  <AlertCircle size={11} className="mt-0.5 shrink-0" />
+                  <span className="flex-1">{error}</span>
+                  {needsReconnect && (
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGitHub(pathname || '/app')}
+                      className="shrink-0 rounded border border-red-800 px-1.5 py-0.5 text-[10px] text-red-200 hover:bg-red-900/40"
+                    >
+                      Hubungkan ulang
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -454,15 +454,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let lastError: unknown = null;
 
     // Agent turns carry the repo map and the project memory so the model knows
-    // where things live without spending a tool round on list_files.
+    // where things live without spending a tool round on list_files. The GitHub
+    // snapshot goes to both modes: without it chat invented a repository.
     const contextBlocks: string[] = [];
+    const githubStatePromise = getGithubContextState(userId, projectId).catch(() => null);
     if (!isChatMode) {
-      const [[repoMap, memory], githubState] = await Promise.all([
-        contextPromise,
-        getGithubContextState(userId, projectId).catch(() => null),
-      ]);
+      const [[repoMap, memory], githubState] = await Promise.all([contextPromise, githubStatePromise]);
       if (repoMap) contextBlocks.push(`## Repo Map\n${repoMap}`);
       if (memory) contextBlocks.push(`## Project memory (EXELYN.md)\n${memory}`);
+      if (githubState) contextBlocks.push(buildGithubContext(githubState));
+    } else {
+      const githubState = await githubStatePromise;
       if (githubState) contextBlocks.push(buildGithubContext(githubState));
     }
     mark('context');
