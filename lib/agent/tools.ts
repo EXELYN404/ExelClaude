@@ -1,6 +1,8 @@
 import 'server-only';
 
 import { tool, zodSchema } from 'ai';
+import { RunCancelledError } from './cancellation';
+import { fetchReadablePage, searchWeb } from './web';
 import { z } from 'zod';
 import type { Workspace } from '@/lib/workspace';
 import { normalizeWorkspacePath } from '@/lib/workspace/memory';
@@ -38,6 +40,8 @@ export interface ToolCallbacks {
     mode?: 'branch' | 'pr';
     branch?: string | null;
   }) => Promise<{ commitSha: string; branch: string; pullRequestUrl?: string }>;
+  /** `true` once the user cancelled the run: no further tool may start. */
+  isCancelled?: () => boolean;
   /** Creates a fresh repository, pushes the initial commit and links it. */
   createRepository?: (input: {
     name: string;
@@ -66,6 +70,9 @@ export function createAgentTools(
 ) {
   const wrap = <T>(name: string, fn: (input: T) => Promise<string>) =>
     async (input: T): Promise<string> => {
+      // Thrown before the try so the wrapper does not turn a cancel into a
+      // tool result the model would try to recover from.
+      if (callbacks.isCancelled?.()) throw new RunCancelledError();
       const key = `${name}:${JSON.stringify(input ?? {})}`;
       if (READ_ONLY_TOOLS.has(name)) {
         const cached = memo.get(key);
@@ -355,6 +362,42 @@ export function createAgentTools(
         return `Updated ${PROJECT_MEMORY_FILE} (${Buffer.byteLength(content, 'utf8')} bytes)`;
       }),
     }),
+    web_fetch: tool({
+      description:
+        'Fetch a public web page and return its readable text. Use it to read documentation or an error page the user linked.',
+      inputSchema: zodSchema(
+        z.object({
+          url: z.string().describe('Absolute http(s) URL'),
+        }),
+      ),
+      execute: wrap('web_fetch', async ({ url }) => {
+        const page = await fetchReadablePage(url);
+        const header = `${page.status} ${page.contentType || 'unknown type'} ${page.url}`;
+        if (!page.text) return `${header}\n(empty body)`;
+        return `${header}\n\n${page.text}${page.truncated ? '\n\n[truncated]' : ''}`;
+      }),
+    }),
+    ...(process.env.TAVILY_API_KEY
+      ? {
+          web_search: tool({
+            description: 'Search the web and return the top results (title, URL, snippet).',
+            inputSchema: zodSchema(
+              z.object({
+                query: z.string().describe('Search query'),
+                limit: z.number().int().min(1).max(10).optional(),
+              }),
+            ),
+            execute: wrap('web_search', async ({ query, limit }) => {
+              if (!query.trim()) throw new Error('A search query is required');
+              const hits = await searchWeb(query, limit ?? 5);
+              if (hits.length === 0) return 'No results.';
+              return hits
+                .map((hit, index) => `${index + 1}. ${hit.title}\n${hit.url}\n${hit.snippet}`)
+                .join('\n\n');
+            }),
+          }),
+        }
+      : {}),
     finish: tool({
       description: 'Call this when the task is complete. Provide a short summary of what changed.',
       inputSchema: zodSchema(z.object({ summary: z.string() })),

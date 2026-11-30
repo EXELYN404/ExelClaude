@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { requireProjectAccess } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db/client';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
 import { streamManager } from '@/lib/services/stream';
@@ -15,18 +16,21 @@ interface RouteContext {
 export async function POST(_request: NextRequest, { params }: RouteContext) {
   try {
     const { project_id } = await params;
+    // Anyone could cancel anyone's run before this guard.
+    await requireProjectAccess(project_id);
 
+    // The registry aborts the in-flight model stream and makes the agent loop
+    // refuse another step, so this really stops the work and not just the UI.
     const result = activeRunRegistry.stop(project_id);
 
-    // Ensure any stale pending/processing/running DB requests are cleared immediately
     await prisma.userRequest.updateMany({
       where: {
         projectId: project_id,
-        status: { in: ['pending', 'processing', 'running'] },
+        status: { in: ['pending', 'processing', 'active', 'running'] },
       },
       data: {
-        status: 'completed',
-        errorMessage: 'Stopped by user',
+        status: 'cancelled',
+        errorMessage: null,
         completedAt: new Date(),
       },
     });
@@ -34,14 +38,15 @@ export async function POST(_request: NextRequest, { params }: RouteContext) {
     streamManager.publish(project_id, {
       type: 'status',
       data: {
-        status: 'completed',
-        message: 'Generation stopped by user',
+        status: 'cancelled',
+        message: 'Dibatalkan oleh pengguna',
         ...(result.requestId ? { requestId: result.requestId } : {}),
       },
     });
 
     return NextResponse.json({
       success: true,
+      status: 'cancelled',
       stopped: result.stopped,
       requestId: result.requestId ?? null,
       provider: result.provider ?? null,

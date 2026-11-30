@@ -1118,7 +1118,7 @@ interface ChatLogProps {
   onPreviewError?: (message: string) => void;
   onPreviewSuccess?: () => void;
   onCheckpointEvent?: (status: string, metadata?: Record<string, unknown>) => void;
-  onAgentActivity?: (activity: { state: 'running' | 'completed' | 'error'; message?: string | null; requestId?: string | null }) => void;
+  onAgentActivity?: (activity: { state: 'running' | 'completed' | 'error' | 'cancelled'; message?: string | null; requestId?: string | null }) => void;
   startRequest?: (requestId: string) => void;
   completeRequest?: (requestId: string, isSuccessful: boolean, errorMessage?: string) => void;
   onAddUserMessage?: (handlers: {
@@ -1586,7 +1586,8 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         onCheckpointEvent?.(resolvedStatus, statusData?.metadata);
       }
 
-      if (resolvedStatus === 'completed') {
+      // `cancelled` is terminal too: the server already stopped the work.
+      if (resolvedStatus === 'completed' || resolvedStatus === 'cancelled') {
         setActiveSession(null);
         onSessionStatusChange?.(false);
         setIsWaitingForResponse(false);
@@ -1604,9 +1605,9 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
           message: typeof statusData?.message === 'string' ? statusData.message : null,
           requestId: requestKey ?? null,
         });
-      } else if (resolvedStatus === 'completed') {
+      } else if (resolvedStatus === 'completed' || resolvedStatus === 'cancelled') {
         onAgentActivity?.({
-          state: 'completed',
+          state: resolvedStatus === 'cancelled' ? 'cancelled' : 'completed',
           message: typeof statusData?.message === 'string' ? statusData.message : null,
           requestId: requestKey ?? null,
         });
@@ -1624,7 +1625,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         startRequest?.(requestKey);
       }
 
-      if (requestKey && resolvedStatus === 'completed') {
+      if (requestKey && (resolvedStatus === 'completed' || resolvedStatus === 'cancelled')) {
         completeRequest?.(requestKey, true);
       }
 

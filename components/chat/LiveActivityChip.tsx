@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { Ban, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 
 export interface AgentActivity {
-  state: 'running' | 'completed' | 'error';
+  state: 'running' | 'completed' | 'error' | 'cancelled';
   /** Latest real status message published by the agent run (e.g. "Running write_file…"). */
   message?: string | null;
   requestId?: string | null;
@@ -79,6 +79,8 @@ export default function LiveActivityChip({ activity, visible }: LiveActivityChip
             <Loader2 size={12} className="shrink-0 animate-spin text-emerald-400" />
           ) : state === 'completed' ? (
             <CheckCircle2 size={12} className="shrink-0 text-emerald-400" />
+          ) : state === 'cancelled' ? (
+            <Ban size={12} className="shrink-0 text-amber-400" />
           ) : (
             <XCircle size={12} className="shrink-0 text-red-400" />
           )}
@@ -87,7 +89,9 @@ export default function LiveActivityChip({ activity, visible }: LiveActivityChip
               ? activity?.message?.trim() || 'Agent is working…'
               : state === 'completed'
                 ? activity?.message?.trim() || 'Agent finished'
-                : activity?.message?.trim() || 'Agent stopped with an error'}
+                : state === 'cancelled'
+                  ? activity?.message?.trim() || 'Dibatalkan'
+                  : activity?.message?.trim() || 'Agent stopped with an error'}
           </span>
           {state === 'running' && activity && (
             <span className="shrink-0 font-mono text-[10px] text-zinc-500">{formatElapsed(now - activity.startedAt)}</span>

@@ -47,7 +47,8 @@ export type UserRequestStatus =
   | 'active'
   | 'running'
   | 'completed'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 interface UpsertUserRequestOptions {
   id: string;
@@ -106,7 +107,10 @@ async function updateStatus(
       status,
     };
 
-    if (options.setCompletionTimestamp ?? (status === 'completed' || status === 'failed')) {
+    if (
+      options.setCompletionTimestamp ??
+      (status === 'completed' || status === 'failed' || status === 'cancelled')
+    ) {
       data.completedAt = new Date();
     } else if (status === 'pending' || status === 'processing' || status === 'running' || status === 'active') {
       data.completedAt = null;
@@ -137,6 +141,14 @@ export async function markUserRequestAsProcessing(id: string): Promise<void> {
 
 export async function markUserRequestAsCompleted(id: string): Promise<void> {
   await updateStatus(id, 'completed', {
+    errorMessage: null,
+    setCompletionTimestamp: true,
+  });
+}
+
+export async function markUserRequestAsCancelled(id: string): Promise<void> {
+  // Not a failure: the user asked for it, so the UI must show "Dibatalkan".
+  await updateStatus(id, 'cancelled', {
     errorMessage: null,
     setCompletionTimestamp: true,
   });

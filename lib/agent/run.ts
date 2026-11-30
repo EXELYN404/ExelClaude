@@ -20,6 +20,7 @@ import { createRealtimeMessage, serializeMessage } from '@/lib/serializers/chat'
 import {
   markUserRequestAsCompleted,
   markUserRequestAsFailed,
+  markUserRequestAsCancelled,
 } from '@/lib/services/user-requests';
 import { updateProjectActivity } from '@/lib/services/project';
 import {
@@ -31,6 +32,8 @@ import {
 import { composeSystem } from '@/lib/agent/system';
 import { createAgentTools, type ToolMemo } from './tools';
 import { buildGithubContext } from './github-context';
+import { RunCancelledError, isRunCancelled } from './cancellation';
+import { activeRunRegistry } from '@/lib/services/cli/run-registry';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
 import {
@@ -254,6 +257,20 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
   } = options;
   const isChatMode = mode === 'chat';
 
+  // Registered before any work starts so a cancel that arrives during model
+  // resolution still lands on this run instead of silently doing nothing.
+  let cancelled = false;
+  let currentAbort: AbortController | null = null;
+  const runHandle = activeRunRegistry.register(
+    projectId,
+    'agent',
+    () => {
+      cancelled = true;
+      currentAbort?.abort();
+    },
+    requestId,
+  );
+
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
   const mark = (label: string) =>
@@ -356,6 +373,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const turnToolMemo: ToolMemo = new Map();
     let failureReason: string | null = null;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
+      if (cancelled) throw new RunCancelledError();
       const candidate = candidates[attemptIndex];
       const attemptStartedAt = Date.now();
       if (attemptIndex === 0) mark('model-call');
@@ -434,6 +452,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           });
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
+        isCancelled: () => cancelled,
         runCommand: async (command) => {
           publishStatus(projectId, requestId, 'running', `$ ${command}`);
           const result = await requestCommandRun({ projectId, requestId, command });
@@ -462,6 +481,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           ? CHAT_FIRST_TOKEN_TIMEOUT_MS
           : candidate.firstTokenMs ?? AGENT_FIRST_TOKEN_TIMEOUT_MS;
         const attemptAbort = new AbortController();
+        currentAbort = attemptAbort;
         const attempt = streamText({
           model: resolved.model,
           system: systemPrompt,
@@ -570,6 +590,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         }
         if (idleTimer) clearTimeout(idleTimer);
 
+        if (cancelled) throw new RunCancelledError();
         if (stepError && !attemptAbort.signal.aborted) throw stepError;
 
         // A prose reply is a real answer in agent mode too. Rotating away from a
@@ -595,6 +616,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         lastError = null;
         break;
       } catch (error) {
+        if (isRunCancelled(error) || cancelled) throw new RunCancelledError();
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
         if (candidate.layer) {
@@ -677,6 +699,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       // Usage is best-effort; do not fail the run.
     }
 
+    if (cancelled) throw new RunCancelledError();
+
     const finalText =
       text.trim() ||
       finishSummary ||
@@ -740,6 +764,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       settle(() => updateProjectActivity(projectId)),
     ]);
   } catch (error) {
+    if (isRunCancelled(error) || cancelled) {
+      // A cancel is not a failure: it writes its own terminal state and keeps
+      // the partial answer in the transcript only.
+      await markUserRequestAsCancelled(requestId).catch(() => undefined);
+      publishStatus(projectId, requestId, 'cancelled', 'Dibatalkan oleh pengguna');
+      streamManager.publish(projectId, {
+        type: 'status',
+        data: { status: 'cancelled', message: 'Dibatalkan oleh pengguna', requestId },
+      });
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Agent run failed';
     console.error('[Agent] Run failed:', error);
 
@@ -785,5 +820,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       error: message,
       data: { requestId },
     });
+  } finally {
+    runHandle.unregister();
+    currentAbort = null;
   }
 }

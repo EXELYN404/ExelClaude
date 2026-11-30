@@ -41,6 +41,8 @@ export interface SelectedPreviewElement {
 interface ChatInputProps {
   onSendMessage: (message: string, images?: UploadedImage[]) => void;
   onStop?: () => void;
+  /** The stop request is in flight: the work is ending, not cancelled yet. */
+  isCancelling?: boolean;
   disabled?: boolean;
   placeholder?: string;
   mode?: 'act' | 'chat';
@@ -64,6 +66,7 @@ interface ChatInputProps {
 export default function ChatInput({
   onSendMessage,
   onStop,
+  isCancelling = false,
   disabled = false,
   placeholder = "Ask EXELYN AI...",
   mode = 'act',
@@ -645,11 +648,16 @@ export default function ChatInput({
               id="chatinput-stop-message-button"
               type="button"
               onClick={onStop}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-white transition-all duration-150 ease-out hover:bg-red-600"
-              title="Stop generation"
-              aria-label="Stop generation"
+              disabled={isCancelling}
+              className="flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-zinc-700 px-2 text-white transition-all duration-150 ease-out hover:bg-red-600 disabled:cursor-wait disabled:opacity-70"
+              title={isCancelling ? 'Membatalkan…' : 'Stop generation'}
+              aria-label={isCancelling ? 'Membatalkan' : 'Stop generation'}
             >
-              <Square className="h-3 w-3 fill-current" />
+              {isCancelling ? (
+                <span className="text-[10px] font-medium">Membatalkan…</span>
+              ) : (
+                <Square className="h-3 w-3 fill-current" />
+              )}
             </button>
           ) : (
             <button

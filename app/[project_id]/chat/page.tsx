@@ -2342,17 +2342,24 @@ const persistProjectPreferences = useCallback(
     }
   }, [projectId]);
 
-  // Stop active AI generation
+  // Stop active AI generation. The server aborts the model stream and the agent
+  // loop; the UI only unlocks once that request has been accepted, so a click
+  // can no longer look like a cancel while the run keeps burning tokens.
+  const [isCancelling, setIsCancelling] = useState(false);
   const handleStopGeneration = useCallback(async () => {
+    if (isCancelling) return;
+    setIsCancelling(true);
     try {
-      await fetch(`${API_BASE}/api/chat/${projectId}/stop`, { method: 'POST' });
+      const response = await fetch(`${API_BASE}/api/chat/${projectId}/stop`, { method: 'POST' });
+      if (!response.ok) throw new Error(`stop failed (${response.status})`);
     } catch (error) {
       console.error('Failed to stop generation:', error);
     } finally {
+      setIsCancelling(false);
       setIsRunning(false);
       clearActiveRequests();
     }
-  }, [projectId, clearActiveRequests]);
+  }, [projectId, clearActiveRequests, isCancelling]);
 
   // Load version history checkpoints
   const loadHistory = useCallback(async () => {
@@ -3196,6 +3203,7 @@ const persistProjectPreferences = useCallback(
                   runAct(message, images);
                 }}
                 onStop={handleStopGeneration}
+                isCancelling={isCancelling}
                 disabled={isRunning || hasActiveRequests}
                 isRunning={isRunning || hasActiveRequests}
                 placeholder={mode === 'act' ? "Ask EXELYN AI..." : "Chat with EXELYN AI..."}

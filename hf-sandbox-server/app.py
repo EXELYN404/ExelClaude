@@ -51,6 +51,11 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 DEFAULT_EXEC_TIMEOUT = 120
 MAX_EXEC_TIMEOUT = 600
 PREVIEW_BOOT_TIMEOUT = float(os.environ.get("SANDBOX_PREVIEW_TIMEOUT", "240"))
+# Idle dev servers are the main RAM cost here; 10 minutes matches the client's
+# own idle teardown so a backgrounded tab does not keep node alive forever.
+PREVIEW_IDLE_TIMEOUT_S = float(os.environ.get("SANDBOX_PREVIEW_IDLE_S", "600"))
+PREVIEW_SWEEP_INTERVAL_S = float(os.environ.get("SANDBOX_PREVIEW_SWEEP_S", "60"))
+PREVIEW_STOP_GRACE_S = float(os.environ.get("SANDBOX_PREVIEW_STOP_GRACE_S", "3"))
 PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # ZeroGPU hardware refuses to start unless at least one GPU-decorated function
@@ -133,6 +138,13 @@ class PreviewState:
         self.process: subprocess.Popen[str] | None = None
         self.task: asyncio.Task[None] | None = None
         self.started_at = time.time()
+        self.last_seen = time.time()
+
+    def touch(self) -> None:
+        self.last_seen = time.time()
+
+    def idle_seconds(self) -> float:
+        return round(time.time() - self.last_seen, 1)
 
     def running(self) -> bool:
         return self.state == "ready" and self.process is not None and self.process.poll() is None
@@ -147,6 +159,7 @@ class PreviewState:
             "url": self.url(),
             "error": self.error,
             "uptime_s": round(time.time() - self.started_at, 1),
+            "idle_s": self.idle_seconds(),
         }
 
 
@@ -210,6 +223,8 @@ def spawn_dev_server(project_id: str, port: int) -> subprocess.Popen[str]:
         "NEXT_TELEMETRY_DISABLED": "1",
         "BROWSER": "none",
         "CI": "1",
+        # Without a cap a single dev server can grow the heap past 1 GB.
+        "NODE_OPTIONS": os.environ.get("NODE_OPTIONS", "--max-old-space-size=512"),
     }
     return subprocess.Popen(  # noqa: S603 - fixed argv, never a shell string
         dev_command(project_id, port),
@@ -222,19 +237,55 @@ def spawn_dev_server(project_id: str, port: int) -> subprocess.Popen[str]:
     )
 
 
+def _signal_group(process: subprocess.Popen[str], sig: int) -> None:
+    try:
+        os.killpg(os.getpgid(process.pid), sig)
+    except (ProcessLookupError, PermissionError):
+        try:
+            process.send_signal(sig)
+        except (ProcessLookupError, OSError):
+            pass
+
+
 def kill_preview(project_id: str) -> bool:
+    """Stops the whole process group: `npm run dev` spawns node, and leaving it
+    behind kept 150-250 MB alive for every project the user ever opened."""
     preview = PREVIEWS.pop(project_id, None)
     if not preview:
         return False
     if preview.task and not preview.task.done():
         preview.task.cancel()
-    if preview.process and preview.process.poll() is None:
+    process = preview.process
+    if process and process.poll() is None:
+        _signal_group(process, signal.SIGTERM)
         try:
-            os.killpg(os.getpgid(preview.process.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            preview.process.terminate()
+            process.wait(timeout=PREVIEW_STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            _signal_group(process, signal.SIGKILL)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        except Exception:  # noqa: BLE001 - best effort teardown
+            pass
     preview.state = "stopped"
     return True
+
+
+async def preview_janitor() -> None:
+    """Reaps dev servers nobody is watching. Idle previews are the single
+    biggest RAM consumer in this Space, and nothing else ever stops them."""
+    while True:
+        await asyncio.sleep(PREVIEW_SWEEP_INTERVAL_S)
+        try:
+            for project_id, preview in list(PREVIEWS.items()):
+                if preview.state not in {"ready", "starting", "installing"}:
+                    continue
+                if preview.idle_seconds() < PREVIEW_IDLE_TIMEOUT_S:
+                    continue
+                kill_preview(project_id)
+        except Exception as error:  # noqa: BLE001 - the janitor must never die
+            print(f"[preview-janitor] {error}", flush=True)
 
 
 async def boot_preview(project_id: str, preview: PreviewState) -> None:
@@ -254,7 +305,7 @@ async def boot_preview(project_id: str, preview: PreviewState) -> None:
             preview.state = "installing"
             install = await run_in_threadpool(
                 subprocess.run,  # noqa: S603
-                ["npm", "install", "--no-audit", "--no-fund"],
+                ["npm", "install", "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=error"],
                 cwd=str(root),
                 capture_output=True,
                 text=True,
@@ -499,6 +550,35 @@ def build_repo_map(root: Path) -> str:
 # --------------------------------------------------------------------------- #
 # API: health + filesystem
 # --------------------------------------------------------------------------- #
+def read_rss_mb() -> float | None:
+    """Process RSS from /proc, so the Space metrics can be reproduced locally."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        return None
+    return None
+
+
+def child_process_count() -> int:
+    """Surviving node/npm processes: the leak this service must not have."""
+    try:
+        output = subprocess.run(
+            ["ps", "-eo", "ppid=,comm="], capture_output=True, text=True, check=False
+        ).stdout
+    except OSError:
+        return 0
+    me = os.getpid()
+    return sum(1 for line in output.splitlines() if line.split()[:1] == [str(me)])
+
+
+@app.on_event("startup")
+async def start_background_tasks() -> None:
+    asyncio.create_task(preview_janitor())
+
+
 @app.get("/api/health")
 async def health(_: None = Depends(require_secret)) -> dict[str, Any]:
     node = subprocess.run(["node", "--version"], capture_output=True, text=True, check=False)
@@ -507,7 +587,12 @@ async def health(_: None = Depends(require_secret)) -> dict[str, Any]:
         "service": "exelyn-sandbox",
         "node": (node.stdout or "").strip() or None,
         "workspaces": len([p for p in WORKSPACE_ROOT.glob("*") if p.is_dir()]),
-        "previews": {pid: {"port": item.port, "state": item.state} for pid, item in PREVIEWS.items()},
+        "previews": {
+            pid: {"port": item.port, "state": item.state, "idle_s": item.idle_seconds()}
+            for pid, item in PREVIEWS.items()
+        },
+        "rss_mb": read_rss_mb(),
+        "child_processes": child_process_count(),
         "uptime_s": round(time.time() - STARTED_AT, 1),
     }
 
@@ -689,6 +774,7 @@ async def preview_start(payload: dict[str, Any], _: None = Depends(require_secre
     """Kicks off the boot in the background and returns immediately (no long request)."""
     project_id = str(require_field(payload, "project_id"))
     preview = start_preview(project_id, force=bool(payload.get("force")))
+    preview.touch()
     return {"success": True, "project_id": project_id, **preview.as_dict()}
 
 
@@ -704,6 +790,7 @@ async def preview_status(payload: dict[str, Any], _: None = Depends(require_secr
     preview = PREVIEWS.get(project_id)
     if not preview:
         return {"success": True, "project_id": project_id, "state": "idle", "url": None, "port": None, "error": None}
+    preview.touch()
     return {"success": True, "project_id": project_id, **preview.as_dict()}
 
 
@@ -750,6 +837,7 @@ async def preview_proxy(project_id: str, path: str, request: Request) -> Respons
     preview = PREVIEWS.get(project_id)
     if not preview or not preview.running() or preview.port is None:
         raise HTTPException(status_code=404, detail="Preview is not running for this project")
+    preview.touch()
 
     prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
     if not prefix:
