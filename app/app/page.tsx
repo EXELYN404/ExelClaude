@@ -10,31 +10,18 @@ import { useRouter } from 'next/navigation';
 import UserMenu from '@/components/auth/UserMenu';
 import ChatSidebar, { WORKSPACE_NAVIGATION } from '@/components/chat/ChatSidebar';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
-import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import Image from 'next/image';
 import { Image as ImageIcon } from 'lucide-react';
 import type { Project as ProjectSummary } from '@/types/project';
-import { fetchCliStatusSnapshot, createCliStatusFallback } from '@/hooks/useCLI';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
-import type { CLIStatus } from '@/types/cli';
-import {
-  ACTIVE_CLI_MODEL_OPTIONS,
-  ACTIVE_CLI_OPTIONS,
-  ACTIVE_CLI_OPTIONS_MAP,
-  DEFAULT_ACTIVE_CLI,
-  normalizeModelForCli,
-  sanitizeActiveCli,
-  type ActiveCliId,
-} from '@/lib/utils/cliOptions';
+import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
+import { ModelSelector } from '@/components/ui/ModelSelector';
 
 // Ensure fetch is available
 const fetchAPI = globalThis.fetch || fetch;
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
-
-// Define assistant brand colors
-const ASSISTANT_OPTIONS = [{ id: 'openrouter', name: 'OpenRouter', icon: '' }];
 
 export default function HomePage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -48,11 +35,15 @@ export default function HomePage() {
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [prompt, setPrompt] = useState('');
   const DEFAULT_ASSISTANT = 'openrouter';
-  const DEFAULT_MODEL = AUTO_FREE_MODEL_ID;
+  const DEFAULT_MODEL = EXELYN_FREE_MODEL_ID;
   const sanitizeAssistant = useCallback((_cli?: string | null) => 'openrouter', []);
   const normalizeModelForAssistant = useCallback(
     (_assistant: string, model?: string | null) =>
-      model && model.trim().length > 0 ? model.trim() : AUTO_FREE_MODEL_ID,
+      model && model.trim().length > 0
+        ? model.trim() === AUTO_FREE_MODEL_ID
+          ? EXELYN_FREE_MODEL_ID
+          : model.trim()
+        : EXELYN_FREE_MODEL_ID,
     [],
   );
 
@@ -80,15 +71,13 @@ export default function HomePage() {
   const [selectedAssistant, setSelectedAssistant] = useState<string>(DEFAULT_ASSISTANT);
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
   const [usingGlobalDefaults, setUsingGlobalDefaults] = useState(true);
-  const [cliStatus, setCLIStatus] = useState<CLIStatus>({});
   const [isInitialLoad, setIsInitialLoad] = useState(true);
-  const selectedAssistantOption = ASSISTANT_OPTIONS[0];
   
-  // OpenRouter free models (Auto-Free first)
+  // EXELYN Auto-Free leads; extra models come from the free catalogue.
   const { models: openRouterModels } = useOpenRouterModels();
   const availableModels = useMemo(
     () => [
-      { id: AUTO_FREE_MODEL_ID, name: 'OpenRouter Auto-Free' },
+      { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME },
       ...openRouterModels.map(model => ({ id: model.id, name: model.name })),
     ],
     [openRouterModels],
@@ -156,8 +145,6 @@ export default function HomePage() {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
-  const [showAssistantDropdown, setShowAssistantDropdown] = useState(false);
-  const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; url: string; path: string; file?: File }[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -166,51 +153,6 @@ export default function HomePage() {
   const prefetchTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const assistantDropdownRef = useRef<HTMLDivElement>(null);
-  const modelDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Check CLI installation status
-  useEffect(() => {
-    const checkingStatus = ASSISTANT_OPTIONS.reduce<CLIStatus>((acc, cli) => {
-      acc[cli.id] = {
-        installed: false,
-        checking: true,
-        available: false,
-        configured: false,
-      };
-      return acc;
-    }, {});
-    setCLIStatus(checkingStatus);
-
-    fetchCliStatusSnapshot()
-      .then((status) => setCLIStatus(status))
-      .catch((error) => {
-        console.error('Failed to check CLI status:', error);
-        setCLIStatus(createCliStatusFallback());
-      });
-  }, []);
-
-  // Click outside handler
-  useEffect(() => {
-    const handleDocumentClick = (event: MouseEvent) => {
-      const target = event.target as Node;
-
-      const assistantEl = assistantDropdownRef.current;
-      if (assistantEl && !assistantEl.contains(target)) {
-        setShowAssistantDropdown(false);
-      }
-
-      const modelEl = modelDropdownRef.current;
-      if (modelEl && !modelEl.contains(target)) {
-        setShowModelDropdown(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleDocumentClick);
-    return () => {
-      document.removeEventListener('mousedown', handleDocumentClick);
-    };
-  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -596,20 +538,10 @@ export default function HomePage() {
     };
   }, [selectedAssistant, handleFiles, load]);
 
-  // Update models when assistant changes
-  const handleAssistantChange = (assistant: string) => {
-    setUsingGlobalDefaults(false);
-    setIsInitialLoad(false);
-    setSelectedAssistant(sanitizeAssistant(assistant));
-    setSelectedModel(DEFAULT_MODEL);
-    setShowAssistantDropdown(false);
-  };
-
   const handleModelChange = (modelId: string) => {
     setUsingGlobalDefaults(false);
     setIsInitialLoad(false);
     setSelectedModel(normalizeModelForAssistant(selectedAssistant, modelId));
-    setShowModelDropdown(false);
   };
 
 
@@ -767,84 +699,14 @@ export default function HomePage() {
                     />
                   </label>
                 </div>
-                {/* Agent Selector */}
-                <div className="relative z-[200]" ref={assistantDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAssistantDropdown(!showAssistantDropdown);
-                      setShowModelDropdown(false);
-                    }}
-                    className="justify-center whitespace-nowrap text-sm font-medium transition-colors duration-100 ease-in-out focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 border border-white/10 bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/20 hover:bg-white/[0.08] px-3 py-2 flex h-8 items-center gap-1 rounded-full text-zinc-300 hover:text-zinc-100 focus-visible:ring-0"
-                  >
-                    <span className="flex h-4 w-4 items-center justify-center rounded bg-white/10 text-[8px] font-semibold text-white">OR</span>
-                    <span className="hidden md:flex text-sm font-medium">
-                      {selectedAssistantOption?.name ?? 'OpenRouter'}
-                    </span>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 -960 960 960" className="shrink-0 h-3 w-3 rotate-90" fill="currentColor">
-                      <path d="M530-481 353-658q-9-9-8.5-21t9.5-21 21.5-9 21.5 9l198 198q5 5 7 10t2 11-2 11-7 10L396-261q-9 9-21 8.5t-21-9.5-9-21.5 9-21.5z"/>
-                    </svg>
-                  </button>
-                  
-                  {showAssistantDropdown && (
-                    <div className="absolute top-full mt-1 left-0 z-[300] min-w-full whitespace-nowrap rounded-2xl border border-white/10 bg-zinc-900/95 backdrop-blur-2xl shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)]">
-                      {ASSISTANT_OPTIONS.map((option) => (
-                        <button
-                          key={option.id}
-                          onClick={() => handleAssistantChange(option.id)}
-                          className={`w-full flex items-center gap-2 px-3 py-2 text-left first:rounded-t-2xl last:rounded-b-2xl transition-colors ${
-                            !cliStatus[option.id]?.installed
-                              ? 'opacity-50 cursor-not-allowed text-zinc-500 '
-                              : selectedAssistant === option.id 
-                              ? 'bg-white/10 text-white font-semibold' 
-                              : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white '
-                          }`}
-                        >
-                          <span className="flex h-4 w-4 items-center justify-center rounded bg-white/10 text-[8px] font-semibold text-white">OR</span>
-                          <span className="text-sm font-medium">{option.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                
-                {/* Model Selector */}
-                <div className="relative z-[200]" ref={modelDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowModelDropdown((current) => !current);
-                      setShowAssistantDropdown(false);
-                    }}
-                    className="justify-center whitespace-nowrap text-sm font-medium transition-colors duration-100 ease-in-out focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 border border-white/10 bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/20 hover:bg-white/[0.08] px-3 py-2 flex h-8 items-center gap-1 rounded-full text-zinc-300 hover:text-zinc-100 focus-visible:ring-0 min-w-[140px]"
-                  >
-                    <span className="text-sm font-medium whitespace-nowrap">
-                      {availableModels.find(m => m.id === selectedModel)?.name ?? selectedModel}
-                    </span>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 -960 960 960" className="shrink-0 h-3 w-3 rotate-90 ml-auto" fill="currentColor">
-                      <path d="M530-481 353-658q-9-9-8.5-21t9.5-21 21.5-9 21.5 9l198 198q5 5 7 10t2 11-2 11-7 10L396-261q-9 9-21 8.5t-21-9.5-9-21.5 9-21.5z"/>
-                    </svg>
-                  </button>
-                  
-                  {showModelDropdown && (
-                    <div className="absolute top-full mt-1 left-0 z-[300] min-w-full max-h-[300px] overflow-y-auto rounded-2xl border border-white/10 bg-zinc-900/95 backdrop-blur-2xl shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)]">
-                      {availableModels.map((model) => (
-                          <button
-                            key={model.id}
-                            onClick={() => handleModelChange(model.id)}
-                            className={`w-full px-3 py-2 text-left first:rounded-t-2xl last:rounded-b-2xl transition-colors ${
-                              selectedModel === model.id 
-                                ? 'bg-white/10 text-white font-semibold' 
-                                : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white '
-                            }`}
-                          >
-                            <span className="text-sm font-medium">{model.name}</span>
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                </div>
-                
+                {/* Model Selector — one control, same component as the workspace */}
+                <ModelSelector
+                  className="min-w-0 max-w-[240px]"
+                  options={availableModels}
+                  value={selectedModel}
+                  onChange={handleModelChange}
+                />
+
                 {/* Send Button */}
                 <div className="ml-auto flex items-center gap-1">
                   <button

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X } from 'lucide-react';
+import { ModelSelector } from '@/components/ui/ModelSelector';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -75,7 +76,6 @@ export default function ChatInput({
   modelOptions = [],
   onModelChange,
   modelChangeDisabled = false,
-  cliOptions = [],
   onCliChange,
   cliChangeDisabled = false,
   isRunning = false,
@@ -575,51 +575,23 @@ export default function ChatInput({
             )
           )}
 
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {/* Only shown when there is a real choice; with a single provider it
-                just duplicates the model picker next to it. */}
-            {cliOptions.length > 1 && (
-              <select
-                value={preferredCli}
-                onChange={(e) => {
-                  onCliChange?.(e.target.value);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                }}
-                disabled={cliChangeDisabled || !onCliChange}
-                title={cliOptions.find(option => option.id === preferredCli)?.name ?? preferredCli}
-                className="h-8 min-w-0 flex-1 truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white/20 disabled:opacity-60"
-              >
-                {cliOptions.map(option => (
-                  <option key={option.id} value={option.id} disabled={!option.available}>
-                    {option.name}{!option.available ? ' (Unavailable)' : ''}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <select
+          <div className="flex min-w-0 flex-1 items-center">
+            <ModelSelector
+              className="min-w-0 max-w-[240px] flex-1"
+              options={modelOptionsForCli.map((option) => ({
+                id: option.id,
+                name: option.name,
+                available: option.available,
+              }))}
               value={selectedModelValue}
-              onChange={(e) => {
-                const option = modelOptionsForCli.find(opt => opt.id === e.target.value);
-                if (option) {
-                  onModelChange?.(option);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                }
+              onChange={(id) => {
+                const option = modelOptionsForCli.find((opt) => opt.id === id);
+                if (!option) return;
+                onModelChange?.(option);
+                requestAnimationFrame(() => textareaRef.current?.focus());
               }}
               disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
-              title={modelOptionsForCli.find(option => option.id === selectedModelValue)?.name ?? 'Select model'}
-              className="h-8 min-w-0 flex-[1.4] truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white/20 disabled:opacity-60"
-            >
-              {modelOptionsForCli.length === 0 && <option value="">No models available</option>}
-              {modelOptionsForCli.length > 0 && selectedModelValue === '' && (
-                <option value="" disabled>Select model</option>
-              )}
-              {modelOptionsForCli.map(option => (
-                <option key={option.id} value={option.id} disabled={!option.available}>
-                  {option.name}{!option.available ? ' (Unavailable)' : ''}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           {isRunning && onStop ? (

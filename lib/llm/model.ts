@@ -21,7 +21,10 @@ export function buildLanguageModel(
   modelId?: string | null,
   onHeaders?: (info: ModelHeaderInfo) => void,
 ): ResolvedModel {
-  const resolvedModelId = modelId?.trim() || config.model?.trim() || AUTO_FREE_MODEL_ID;
+  const requestedModelId = modelId?.trim() || config.model?.trim() || EXELYN_FREE_MODEL_ID;
+  // `openrouter/auto-free` is the pre-branding id of the same router.
+  const resolvedModelId =
+    requestedModelId === AUTO_FREE_MODEL_ID ? EXELYN_FREE_MODEL_ID : requestedModelId;
 
   if (resolvedModelId === EXELYN_FREE_MODEL_ID && hasExelynFreeKey()) {
     return {

@@ -65,8 +65,12 @@ const DEFAULT_MODEL = EXELYN_FREE_MODEL_ID;
 
 const sanitizeCli = (_cli?: string | null) => OPENROUTER_CLI;
 
-const sanitizeModel = (_cli: string, model?: string | null) =>
-  model && model.trim().length > 0 ? model.trim() : DEFAULT_MODEL;
+const sanitizeModel = (_cli: string, model?: string | null) => {
+  const trimmed = model?.trim();
+  if (!trimmed) return DEFAULT_MODEL;
+  // `openrouter/auto-free` is the pre-branding id of the same router.
+  return trimmed === AUTO_FREE_MODEL_ID ? DEFAULT_MODEL : trimmed;
+};
 
 // Function to convert hex to CSS filter for tinting white images
 // Since the original image is white (#FFFFFF), we can apply filters more accurately
@@ -458,13 +462,6 @@ export default function ChatPage() {
         name: EXELYN_FREE_MODEL_NAME,
         cli: OPENROUTER_CLI,
         cliName: 'EXELYN',
-        available: true,
-      },
-      {
-        id: AUTO_FREE_MODEL_ID,
-        name: 'EXELYN Auto (auto-routing)',
-        cli: OPENROUTER_CLI,
-        cliName: 'OpenRouter',
         available: true,
       },
       ...openRouterModels.map(model => ({

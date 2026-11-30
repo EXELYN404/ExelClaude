@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/guards';
 import { handleApiError } from '@/lib/utils/api-response';
-import { AUTO_FREE_MODEL_ID, getFreeModels } from '@/lib/llm/openrouter';
+import { getFreeModels } from '@/lib/llm/openrouter';
+import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 
 export async function GET(request: NextRequest) {
   try {
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       {
-        autoFree: { id: AUTO_FREE_MODEL_ID, name: 'OpenRouter Auto-Free' },
+        autoFree: { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME },
         models,
         count: models.length,
       },
