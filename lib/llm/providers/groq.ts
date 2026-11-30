@@ -12,6 +12,24 @@ export const groqProvider: GatewayProvider = {
   models: [
     { id: 'openai/gpt-oss-120b', modelEnv: 'GROQ_MODEL', supportsTools: true },
     { id: 'openai/gpt-oss-20b', supportsTools: true },
+    // Llama 4 is multimodal on Groq and its free quota is far larger than
+    // OpenRouter's 50/day, so these read images when nothing else can.
+    {
+      id: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      modelEnv: 'GROQ_VISION_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 8_000,
+    },
+    {
+      id: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+      modelEnv: 'GROQ_VISION_FALLBACK_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 8_000,
+    },
   ],
   quotaHeaders: [],
 };
