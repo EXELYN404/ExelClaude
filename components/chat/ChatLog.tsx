@@ -1,5 +1,6 @@
 "use client";
 import { AgentToolCard } from './AgentToolCard';
+import { CodeBlock } from '@/components/code/CodeBlock';
 import React, { useEffect, useState, useRef, ReactElement, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
@@ -21,12 +22,16 @@ const BASE_MARKDOWN_COMPONENTS = {
   em: ({ children }: { children?: React.ReactNode }) => (
     <em className="italic">{children}</em>
   ),
-  code: ({ children }: { children?: React.ReactNode }) => (
-    <code className="bg-zinc-900 px-2 py-1 rounded text-xs font-mono">{children}</code>
-  ),
-  pre: ({ children }: { children?: React.ReactNode }) => (
-    <pre className="bg-zinc-900 p-3 rounded-lg my-2 overflow-x-auto text-xs break-words">{children}</pre>
-  ),
+  code: ({ className, children }: { className?: string; children?: React.ReactNode }) => {
+    const text = String(children ?? '').replace(/\n$/, '');
+    const language = /language-(\w+)/.exec(className ?? '')?.[1];
+    if (language) {
+      return <CodeBlock code={text} language={language} label={language} className="my-2" maxHeight={420} />;
+    }
+    return <code className="bg-zinc-900 px-2 py-1 rounded text-xs font-mono">{children}</code>;
+  },
+  // Fenced blocks are already wrapped by the `code` override above.
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   ul: ({ children }: { children?: React.ReactNode }) => (
     <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
   ),
@@ -1120,9 +1125,11 @@ interface ChatLogProps {
     add: (message: ChatMessage) => void;
     remove: (messageId: string) => void;
   }) => void;
+  /** Emitted when the agent starts writing/editing a file, for the live stream. */
+  onFileStream?: (payload: { path: string; content: string; action: 'write' | 'edit'; id: string }) => void;
 }
 
-export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage }: ChatLogProps) {
+export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage, onFileStream }: ChatLogProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [selectedLog, setSelectedLog] = useState<LogEntry | null>(null);
@@ -1136,6 +1143,34 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
   const logsEndRef = useRef<HTMLDivElement>(null);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasLoadedInitialDataRef = useRef(false);
+  const lastFileStreamRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!onFileStream) return;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      if (message.messageType !== 'tool_use') continue;
+      const meta = (message.metadata ?? {}) as Record<string, unknown>;
+      const toolName = meta.toolName;
+      if (toolName !== 'write_file' && toolName !== 'edit_file') continue;
+      const id = message.id ?? `idx-${i}`;
+      if (lastFileStreamRef.current === id) return;
+      const input = (meta.input ?? {}) as Record<string, unknown>;
+      const content =
+        toolName === 'write_file'
+          ? String(input.content ?? '')
+          : String(input.newCode ?? input.content ?? '');
+      if (!content) return;
+      lastFileStreamRef.current = id;
+      onFileStream({
+        path: String(input.path ?? 'file'),
+        content,
+        action: toolName === 'write_file' ? 'write' : 'edit',
+        id,
+      });
+      return;
+    }
+  }, [messages, onFileStream]);
   const sseFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasLoggedSseFallbackRef = useRef(false);
   const [enableSseFallback, setEnableSseFallback] = useState(false);

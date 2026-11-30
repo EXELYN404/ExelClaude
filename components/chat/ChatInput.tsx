@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { SendHorizontal, MessageSquare, Image as ImageIcon, Wrench, Square, Brain, X } from 'lucide-react';
+import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X } from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -507,10 +507,10 @@ export default function ChatInput({
               className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
                 mode === 'act' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
-              title="Act Mode: AI can modify code and create/delete files"
+              title="Agent Mode: AI can read/write files and run commands in your project"
             >
-              <Wrench className="h-3 w-3" />
-              <span>Act</span>
+              <Bot className="h-3 w-3" />
+              <span>Agent</span>
             </button>
             <button
               type="button"
@@ -519,7 +519,7 @@ export default function ChatInput({
               className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
                 mode === 'chat' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
-              title="Chat Mode: AI provides answers without modifying code"
+              title="Chat Mode: pure conversation — no tools, no file changes"
             >
               <MessageSquare className="h-3 w-3" />
               <span>Chat</span>

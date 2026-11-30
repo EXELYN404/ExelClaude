@@ -32,6 +32,13 @@ import {
   hasExelynFreeKey,
   neutralizeFreeModelError,
 } from '@/lib/llm/exelyn-free';
+import {
+  EXELYN_BUSY_MESSAGE,
+  gatewayCandidates,
+  hasAnyGateway,
+  neutralizeGatewayError,
+} from '@/lib/llm/gateways';
+import type { LanguageModel } from 'ai';
 
 /**
  * Free OpenRouter models often stall before the first token. Without a cap the
@@ -65,7 +72,18 @@ export interface RunAgentOptions {
   requestedModel?: string | null;
   workspace: Workspace;
   images?: AgentImage[];
+  /** `agent` gets the full toolset; `chat` is a plain conversation. */
+  mode?: 'agent' | 'chat';
 }
+
+const CHAT_SYSTEM_PROMPT = `You are EXELYN AI in Chat mode: a friendly, knowledgeable assistant.
+
+You are talking to the user about their project, but you cannot and must not change it here.
+- Answer in the user's language (Indonesian when they write Indonesian).
+- Be concise: short paragraphs, bullet lists when it helps, fenced code blocks for examples.
+- Never claim you created, edited, deleted or ran anything: you have no tools in this mode.
+- If the user asks for a code change, explain what you would change and invite them to switch to Agent mode.
+- No file paths, no tool calls, no step-by-step build logs.`;
 
 const SYSTEM_PROMPT = `You are EXELYN AI, a senior full-stack engineer that builds web apps for a user.
 
@@ -199,7 +217,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     requestedModel,
     workspace,
     images,
+    mode = 'agent',
   } = options;
+  const isChatMode = mode === 'chat';
 
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
@@ -207,21 +227,30 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
   try {
     const config = await resolveUserLlmConfig(userId, cliSource);
-    if (!config) {
+    const requested = requestedModel?.trim();
+    const wantsExelyn =
+      (hasExelynFreeKey() || hasAnyGateway()) &&
+      (!requested || requested === 'auto' || requested === EXELYN_FREE_MODEL_ID);
+
+    if (!config && !wantsExelyn) {
       throw new Error(
         'No OpenRouter key is configured. Ask the administrator to set OPENROUTER_API_KEY, or add your own OpenRouter key in Settings.',
       );
     }
 
-    const requested = requestedModel?.trim();
-    const wantsExelyn =
-      hasExelynFreeKey() && (!requested || requested === 'auto' || requested === EXELYN_FREE_MODEL_ID);
+    type Candidate = {
+      id: string;
+      name: string;
+      contextLength: number | null;
+      pricing: unknown;
+      createModel?: () => LanguageModel;
+    };
 
-    // The branded model leads; OpenRouter's free rotation stays as a fallback so
-    // one upstream outage does not end the turn.
-    const candidates = wantsExelyn
+    // The branded model leads with every configured gateway in priority order,
+    // then OpenRouter's free rotation, so one upstream outage never ends a turn.
+    const candidates: Candidate[] = wantsExelyn
       ? [
-          { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME, contextLength: null, pricing: null },
+          ...gatewayCandidates({ toolsOnly: !isChatMode }),
           ...(await resolveModelCandidates(requested === EXELYN_FREE_MODEL_ID ? null : requested)),
         ]
       : await resolveModelCandidates(requested);
@@ -235,7 +264,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
     let lastError: unknown = null;
 
-    const maxAttempts = Math.min(candidates.length, 4);
+    const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);
     let failureReason: string | null = null;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       const candidate = candidates[attemptIndex];
@@ -246,7 +275,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       let publishedChars = 0;
 
       let productiveToolCount = 0;
-      const tools = createAgentTools(workspace, {
+      const tools = isChatMode ? undefined : createAgentTools(workspace, {
         onToolStart: async (name, input) => {
           if (name !== 'finish') productiveToolCount += 1;
           publishStatus(projectId, requestId, 'running', `Running ${name}…`);
@@ -312,21 +341,27 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
       try {
         recordModelRequest(candidate.id);
-        publishStatus(projectId, requestId, 'running', `Using OpenRouter · ${candidate.name}`);
-        const resolved = buildLanguageModel(config, candidate.id, (info) => {
-          recordModelResult(candidate.id, { ok: info.status < 400, ...info });
-        });
+        publishStatus(projectId, requestId, 'running', `Menjalankan ${candidate.name}`);
+        const resolved = candidate.createModel
+          ? { model: candidate.createModel() }
+          : buildLanguageModel(config!, candidate.id, (info) => {
+              recordModelResult(candidate.id, { ok: info.status < 400, ...info });
+            });
 
         const attemptAbort = new AbortController();
         const attempt = streamText({
           model: resolved.model,
-          system: SYSTEM_PROMPT,
+          system: isChatMode ? CHAT_SYSTEM_PROMPT : SYSTEM_PROMPT,
           messages: [{ role: 'user', content: buildUserContent(instruction, images) as never }],
-          tools,
-          stopWhen: [stepCountIs(30), hasToolCall('finish')],
-          temperature: 0.2,
+          ...(isChatMode
+            ? { temperature: 0.6 }
+            : {
+                tools,
+                stopWhen: [stepCountIs(30), hasToolCall('finish')],
+                temperature: 0.2,
+              }),
           abortSignal: attemptAbort.signal,
-          maxRetries: 0,
+          maxRetries: 1,
         });
 
         text = '';
@@ -378,7 +413,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         // Weak free models often answer with prose only, or call finish straight
         // away. Neither did any work, so rotate instead of reporting success.
-        const didWork = productiveToolCount > 0;
+        const didWork = isChatMode ? text.trim().length > 0 : productiveToolCount > 0;
         if (!didWork && attemptIndex < maxAttempts - 1) {
           recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
           publishStatus(projectId, requestId, 'running', 'Model took no action, trying the next one…');
@@ -397,8 +432,11 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
 
-        // The branded model reports neutral, user-facing failures.
-        if (candidate.id === EXELYN_FREE_MODEL_ID) {
+        // The branded model reports neutral, user-facing failures — never the
+        // upstream host, model id or status code.
+        if (candidate.createModel) {
+          lastError = neutralizeGatewayError(error);
+        } else if (candidate.id === EXELYN_FREE_MODEL_ID) {
           lastError = neutralizeFreeModelError(error);
         }
 
@@ -436,10 +474,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     }
 
     if (lastError) {
-      throw new Error(
-        failureReason ??
-          (lastError instanceof Error ? lastError.message : 'All OpenRouter models failed. Please try again.'),
-      );
+      const message = failureReason
+        ?? (wantsExelyn
+          ? EXELYN_BUSY_MESSAGE
+          : lastError instanceof Error
+            ? lastError.message
+            : 'All OpenRouter models failed. Please try again.');
+      throw new Error(message);
     }
 
     let inputTokens = 0;

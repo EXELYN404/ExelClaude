@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import dynamic from 'next/dynamic';
 import {
   Check,
   ChevronDown,
@@ -19,8 +18,9 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { toRelativePath } from '@/lib/utils/path';
+import { CodeBlock } from '@/components/code/CodeBlock';
+import { languageFromPath } from '@/lib/utils/code-language';
 
-const ReactDiffViewer = dynamic(() => import('react-diff-viewer-continued'), { ssr: false });
 
 type ToolName =
   | 'read_file'
@@ -194,28 +194,40 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
       {expanded && (
         <div className="border-t border-zinc-800">
           {oldCode && newCode ? (
-            <div className="max-h-[420px] overflow-auto text-xs">
-              <ReactDiffViewer
-                oldValue={oldCode}
-                newValue={newCode}
-                splitView={false}
-                useDarkTheme
-                hideLineNumbers={false}
-                styles={{
-                  variables: { dark: { diffViewerBackground: '#09090b', gutterBackground: '#09090b' } },
-                }}
+            <div className="space-y-1.5 p-1.5">
+              <CodeBlock
+                code={oldCode}
+                language={languageFromPath(path)}
+                label="before"
+                maxHeight={220}
+                className="border-rose-500/20"
+              />
+              <CodeBlock
+                code={newCode}
+                language={languageFromPath(path)}
+                label="after"
+                maxHeight={260}
+                className="border-emerald-500/20"
               />
             </div>
           ) : toolName === 'run_command' ? (
-            <pre className="max-h-[320px] overflow-auto bg-black/80 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
-              <span className="text-zinc-500">$ {command}</span>
-              {'\n'}
-              {body || '(no output)'}
-            </pre>
+            <CodeBlock
+              code={`$ ${command}${body ? `\n${body}` : ''}`}
+              language="bash"
+              showCopy={false}
+              maxHeight={320}
+              label="terminal"
+              className="border-0"
+            />
           ) : (
-            <pre className="max-h-[320px] overflow-auto bg-zinc-950/80 px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-zinc-300">
-              {body || '(no output)'}
-            </pre>
+            <CodeBlock
+              code={body || '(no output)'}
+              language={languageFromPath(path)}
+              showCopy={Boolean(body)}
+              maxHeight={320}
+              label={path ? languageFromPath(path) : undefined}
+              className="border-0"
+            />
           )}
         </div>
       )}

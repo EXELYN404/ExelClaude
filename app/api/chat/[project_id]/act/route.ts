@@ -120,6 +120,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
+    // Chat mode is a plain conversation: no tools, no file access.
+    const mode: 'agent' | 'chat' = body.mode === 'chat' ? 'chat' : 'agent';
     if (!instruction) {
       return NextResponse.json(
         { success: false, error: 'instruction is required' },
@@ -213,6 +215,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       userId: user.id,
       projectId: project_id,
       instruction,
+      mode,
       requestId,
       conversationId,
       cliSource: cliPreference,

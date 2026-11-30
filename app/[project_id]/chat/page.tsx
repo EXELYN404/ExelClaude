@@ -48,6 +48,10 @@ const ProjectSettings = dynamic(
   { ssr: false }
 );
 
+const LiveCodeStream = dynamic(
+  () => import('@/components/code/LiveCodeStream').then((m) => m.LiveCodeStream),
+  { ssr: false },
+);
 const WorkspaceTerminal = dynamic(
   () => import('@/components/workspace/WorkspaceTerminal').then((m) => m.WorkspaceTerminal),
   { ssr: false }
@@ -360,6 +364,27 @@ export default function ChatPage() {
   const lastPreviewActivityRef = useRef(Date.now());
   const [previewInitializationMessage, setPreviewInitializationMessage] = useState('Starting development server...');
   const [showTerminal, setShowTerminal] = useState(false);
+  const [liveStream, setLiveStream] = useState<{
+    path: string;
+    content: string;
+    action: 'write' | 'edit';
+    streamId: string;
+  } | null>(null);
+
+  const handleFileStream = useCallback(
+    (payload: { path: string; content: string; action: 'write' | 'edit'; id: string }) => {
+      setLiveStream({
+        path: payload.path,
+        content: payload.content,
+        action: payload.action,
+        streamId: payload.id,
+      });
+      setShowTerminal(true);
+      setShowUsagePanel(false);
+    },
+    [],
+  );
+
   const {
     status: workspaceStatus,
     message: workspaceMessage,
@@ -416,12 +441,12 @@ export default function ChatPage() {
         id: EXELYN_FREE_MODEL_ID,
         name: EXELYN_FREE_MODEL_NAME,
         cli: OPENROUTER_CLI,
-        cliName: 'OpenRouter',
+        cliName: 'EXELYN',
         available: true,
       },
       {
         id: AUTO_FREE_MODEL_ID,
-        name: 'OpenRouter Auto-Free',
+        name: 'EXELYN Auto (auto-routing)',
         cli: OPENROUTER_CLI,
         cliName: 'OpenRouter',
         available: true,
@@ -430,14 +455,14 @@ export default function ChatPage() {
         id: model.id,
         name: model.name,
         cli: OPENROUTER_CLI,
-        cliName: 'OpenRouter',
+        cliName: 'EXELYN',
         available: true,
       })),
     ],
     [openRouterModels],
   );
   const cliOptions = useMemo(
-    () => [{ id: OPENROUTER_CLI, name: 'OpenRouter', available: true }],
+    () => [{ id: OPENROUTER_CLI, name: 'EXELYN', available: true }],
     [],
   );
 
@@ -2030,6 +2055,7 @@ const persistProjectPreferences = useCallback(
         requestId,
         selectedModel: effectiveModel,
         thinkingMode,
+        mode,
       };
 
       console.log('📸 Sending request to act API:', {
@@ -2990,7 +3016,8 @@ const persistProjectPreferences = useCallback(
               <ChatErrorBoundary>
                 <ChatLog
                   projectId={projectId}
-                  onAddUserMessage={(handlers) => {
+                  onFileStream={handleFileStream}
+                onAddUserMessage={(handlers) => {
                     console.log('🔄 [HandlerSetup] ChatLog provided new handlers, updating references');
                     messageHandlersRef.current = handlers;
 
@@ -3103,6 +3130,7 @@ const persistProjectPreferences = useCallback(
                       }`}
                       onClick={() => {
                         setShowUsagePanel(false);
+                        setShowTerminal(false);
                         setShowPreview(true);
                       }}
                     >
@@ -3119,6 +3147,7 @@ const persistProjectPreferences = useCallback(
                       }`}
                       onClick={() => {
                         setShowUsagePanel(false);
+                        setShowTerminal(false);
                         setShowPreview(false);
                       }}
                     >
@@ -3133,10 +3162,32 @@ const persistProjectPreferences = useCallback(
                           ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                           : 'text-zinc-400 hover:text-zinc-100'
                       }`}
-                      onClick={() => setShowUsagePanel(true)}
+                      onClick={() => {
+                        setShowTerminal(false);
+                        setShowUsagePanel(true);
+                      }}
                     >
                       <FaChartLine size={12} />
                       <span>Usage</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showTerminal}
+                      className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                        showTerminal
+                          ? 'bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                      onClick={() => {
+                        setShowUsagePanel(false);
+                        setShowTerminal(true);
+                        if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current) {
+                          void start();
+                        }
+                      }}
+                    >
+                      <Terminal size={12} />
+                      <span>Terminal</span>
                     </button>
                   </div>
 
@@ -3432,27 +3483,6 @@ const persistProjectPreferences = useCallback(
                     )}
                   </div>
 
-                  {/* Interactive Terminal Toggle */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowTerminal((prev) => !prev);
-                      // The shell lives in the WebContainer: open it on demand
-                      // instead of showing an empty terminal.
-                      if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current) {
-                        void start();
-                      }
-                    }}
-                    className={`h-9 w-9 flex items-center justify-center rounded-lg transition-colors ${
-                      showTerminal
-                        ? 'bg-white/[0.08] text-zinc-100 border border-white/10'
-                        : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
-                    }`}
-                    title="Interactive terminal (runs in your browser)"
-                  >
-                    <Terminal size={15} />
-                  </button>
-
                   {/* Export Project ZIP Button */}
                   <a
                     href={`${API_BASE}/api/projects/${projectId}/export`}
@@ -3664,7 +3694,33 @@ const persistProjectPreferences = useCallback(
               {/* Content Area */}
               <div className="flex-1 relative bg-[#050507]/30 overflow-hidden">
                 <AnimatePresence initial={false}>
-                  {showUsagePanel ? (
+                  {showTerminal ? (
+                    <MotionDiv
+                      key="terminal"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      style={{ height: '100%' }}
+                    >
+                      <div className="relative h-full bg-[#070709]">
+                        <WorkspaceTerminal active={showTerminal} />
+                        {liveStream && (
+                          <div className="absolute inset-0 z-10 bg-[#070709]">
+                            <div className="flex h-full flex-col">
+                              <LiveCodeStream {...liveStream} />
+                              <button
+                                type="button"
+                                onClick={() => setLiveStream(null)}
+                                className="absolute right-2 top-1.5 rounded px-2 py-0.5 text-[10px] text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
+                              >
+                                shell
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </MotionDiv>
+                  ) : showUsagePanel ? (
                     <MotionDiv
                       key="usage"
                       initial={{ opacity: 0 }}
@@ -3750,30 +3806,6 @@ const persistProjectPreferences = useCallback(
                         </div>
                       </div>
                     </div>
-
-                    {/* Interactive Terminal Drawer */}
-                    {showTerminal && (
-                      <div className="flex-shrink-0 h-60 bg-[#070709] border-t border-white/10 flex flex-col">
-                        <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500">
-                          <span className="font-mono flex items-center gap-2">
-                            <Terminal size={11} /> terminal — webcontainer
-                          </span>
-                          <div className="flex items-center gap-3">
-                            <span className="text-zinc-600">{workspaceStatus}</span>
-                            <button
-                              type="button"
-                              onClick={() => setShowTerminal(false)}
-                              className="text-zinc-500 hover:text-zinc-100"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex-1 min-h-0">
-                          <WorkspaceTerminal active={showTerminal} />
-                        </div>
-                      </div>
-                    )}
 
                     {/* Preview Error Bar with One-Click Fix with AI */}
                     {previewError && (
