@@ -273,10 +273,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
+  const mark = (label: string) =>
+    console.log(`[Timing] run ${label} +${Date.now() - startedAt}ms`);
   let attemptedModel: string | null = null;
 
   try {
     const config = await resolveUserLlmConfig(userId, cliSource);
+    mark('llm-config');
     const requested = requestedModel?.trim();
     const wantsExelyn =
       (hasExelynFreeKey() || hasAnyGateway()) &&
@@ -336,6 +339,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       if (repoMap) contextBlocks.push(`## Repo Map\n${repoMap}`);
       if (memory) contextBlocks.push(`## Project memory (EXELYN.md)\n${memory}`);
     }
+    mark('context');
     const systemPrompt = [isChatMode ? CHAT_SYSTEM_PROMPT : SYSTEM_PROMPT, ...contextBlocks]
       .filter(Boolean)
       .join('\n\n');
@@ -360,6 +364,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       const candidate = candidates[attemptIndex];
       const attemptStartedAt = Date.now();
+      if (attemptIndex === 0) mark('model-call');
       resolvedModelId = candidate.id;
       attemptedModel = candidate.id;
       finishSummary = null;
@@ -562,16 +567,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         if (stepError && !attemptAbort.signal.aborted) throw stepError;
 
-        // Weak free models often answer with prose only, or call finish straight
-        // away. Neither did any work, so rotate instead of reporting success.
-        const didWork = isChatMode ? text.trim().length > 0 : productiveToolCount > 0;
+        // A prose reply is a real answer in agent mode too. Rotating away from a
+        // model that actually answered made plain prompts ("halo") walk every
+        // upstream and end in "sedang sibuk" 20s later.
+        const didWork = text.trim().length > 0 || productiveToolCount > 0;
         if (!didWork && attemptIndex < maxAttempts - 1) {
           recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
           publishStatus(projectId, requestId, 'running', 'Model took no action, trying the next one…');
           lastError = new Error('Model took no action');
           continue;
         }
-        if (!didWork && !text.trim()) {
+        if (!didWork) {
           throw new Error(QUOTA_EXHAUSTED_MESSAGE);
         }
 
@@ -592,7 +598,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         }
         console.log(
           `[Agent] fail provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
-            `mode=${mode} ${Date.now() - attemptStartedAt}ms error=${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`,
+            `mode=${mode} ${Date.now() - attemptStartedAt}ms name=${
+            error instanceof Error ? error.name : typeof error
+          } status=${(error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status ?? '-'} ` +
+            `error=${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`,
         );
 
         // The branded model reports neutral, user-facing failures — never the

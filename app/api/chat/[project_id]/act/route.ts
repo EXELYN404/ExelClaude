@@ -107,6 +107,10 @@ async function normalizeImages(
 }
 
 export async function POST(request: NextRequest, { params }: RouteContext) {
+  const routeStartedAt = Date.now();
+  const mark = (label: string) =>
+    console.log(`[Timing] act ${label} +${Date.now() - routeStartedAt}ms`);
+
   try {
     const { project_id } = await params;
     const { user } = await requireProjectAccess(project_id);
@@ -208,6 +212,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       data: serializeMessage(userMessage, { requestId }),
     });
 
+    mark('message-published');
     // These writes are independent; run them together so the agent starts
     // sooner instead of paying one round trip per statement.
     const [, session] = await Promise.all([
@@ -239,7 +244,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         : Promise.resolve(),
     ]);
 
+    mark('parallel-writes');
     await markUserRequestAsProcessing(requestId);
+    mark('request-processing');
 
     const workspace = createWorkspace(project);
 
