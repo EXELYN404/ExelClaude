@@ -12,6 +12,21 @@ import { PROJECT_MEMORY_FILE } from './context';
 import { syntaxCheck } from './syntax-check';
 import { isRiskyCommand } from '@/lib/chat/commands';
 
+/**
+ * Tools whose second run changes the world again. Once one of these executed in
+ * an attempt, a provider failure must end the turn instead of being replayed on
+ * the next gateway (which could push twice, run a command twice, …).
+ */
+export const MUTATING_TOOL_NAMES = new Set([
+  'write_file',
+  'edit_file',
+  'delete_file',
+  'run_command',
+  'github_push',
+  'send_file',
+  'create_repository',
+]);
+
 const MAX_FILE_BYTES = 400_000;
 const MAX_LIST_ENTRIES = 400;
 const MAX_SEARCH_FILES = 300;

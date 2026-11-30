@@ -74,6 +74,9 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
 - `DATABASE_URL`, `DIRECT_URL`
 - `ENCRYPTION_KEY`
 - `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`
+- `ZAI_API_KEY`, `LLM_GATEWAY_API_KEY` (optional): extra upstreams for the
+  `exelyn-auto-free` chain. See [docs/llm-gateways.md](./docs/llm-gateways.md)
+  for the full provider table, failover rules and quota behaviour.
 - `ADMIN_USER_IDS`, `ADMIN_EMAILS` (optional): who may read cross-account usage
 - `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (Supabase provider configuration)

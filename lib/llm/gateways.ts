@@ -1,14 +1,19 @@
 import 'server-only';
 
-import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { BRAIN_PRIORITY, type BrainLayerKey, type BrainProfile } from '@/lib/llm/task-intent';
+import { classifyGatewayFailure, cooldownMsFor, parseQuotaSnapshot } from '@/lib/llm/gateway-health';
+import { PROVIDERS, parseProviderList, type GatewayProvider, type ProviderModelSpec } from '@/lib/llm/providers';
+import { modelForProvider } from '@/lib/llm/providers/openai-compatible';
 
 /**
- * Six independent upstreams behind one branded model. Which layer leads depends
- * on the task profile (see `lib/llm/task-intent.ts`); the remaining five stay in
- * the chain as fallbacks, so one 429/503 never ends a turn.
+ * Every upstream behind one branded model. Which layer leads depends on the
+ * task profile (see `lib/llm/task-intent.ts`); the rest stay in the chain as
+ * fallbacks, so one 429/503 never ends a turn.
+ *
+ * Providers themselves live in `lib/llm/providers/*` — one data file each. This
+ * module only turns them into layers and keeps their health.
  *
  * Layer identity never leaves the server: every layer reports the same public
  * model id/name, and failures collapse into one neutral message.
@@ -30,25 +35,112 @@ export interface GatewayLayer {
 /** Fast chat must never wait long for a stalled upstream. */
 const FIRST_TOKEN_MS = Number(process.env.GATEWAY_FIRST_TOKEN_MS ?? 6_000);
 
+const env = (name: string) => process.env[name]?.trim() ?? '';
+
+/** A placeholder or truncated value must count as "not configured". */
+function hasSecret(name: string): boolean {
+  const value = env(name);
+  if (value.length < 8) return false;
+  if (/^\[.*\]$/.test(value)) return false;
+  if (/^(changeme|placeholder|your[_-]|xxx+$)/i.test(value)) return false;
+  return true;
+}
+
+function providerKey(provider: GatewayProvider): string {
+  for (const name of provider.apiKeyEnv) {
+    if (hasSecret(name)) return env(name);
+  }
+  return '';
+}
+
+function resolveModelId(spec: ProviderModelSpec): string {
+  const override = spec.modelEnv ? env(spec.modelEnv) : '';
+  return override || spec.id;
+}
+
+function layerKeyOf(layer: GatewayLayer): string {
+  return `${layer.key}:${layer.modelId}`;
+}
+
+function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLayer {
+  const modelId = resolveModelId(spec);
+  const layer: GatewayLayer = {
+    key: provider.key,
+    supportsTools: spec.supportsTools,
+    supportsVision: spec.supportsVision,
+    modelId,
+    firstTokenMs: FIRST_TOKEN_MS + (spec.firstTokenBudgetMs ?? 0),
+    isConfigured: () => providerKey(provider).length > 0,
+    create: () =>
+      modelForProvider(provider, modelId, providerKey(provider), (headers) =>
+        recordGatewayQuota(layer, headers),
+      ),
+  };
+  return layer;
+}
+
+/**
+ * Providers listed in `GATEWAY_ORDER` lead in that exact order; the rest keep
+ * their profile rank behind them. `GATEWAY_DISABLED` removes providers entirely
+ * (for example to keep prompts inside a single vendor).
+ */
+function profileRank(profile: BrainProfile): Map<string, number> {
+  const override = parseProviderList(process.env.GATEWAY_ORDER);
+  const order = override.length > 0 ? override : BRAIN_PRIORITY[profile];
+  return new Map(order.map((key, index) => [key, index]));
+}
+
+function disabledProviders(): Set<string> {
+  return new Set(parseProviderList(process.env.GATEWAY_DISABLED));
+}
+
+export const GATEWAY_LAYERS: GatewayLayer[] = PROVIDERS.flatMap((provider) =>
+  provider.models.map((spec) => toLayer(provider, spec)),
+);
+
 /**
  * Models an upstream reported as gone (404 / model_not_found). Skipped for the
- * life of the process so a disabled model costs one probe, not one probe per turn.
+ * life of the process so a disabled model costs one probe, not one per turn.
  */
 const unavailableModels = new Set<string>();
 
 export function isGatewayModelUnavailable(layer: GatewayLayer): boolean {
-  return unavailableModels.has(`${layer.key}:${layer.modelId}`);
+  return unavailableModels.has(layerKeyOf(layer));
 }
 
 export function markGatewayModelUnavailable(layer: GatewayLayer, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error ?? '');
   if (
-    /404|model_not_found|model not found|does not exist|decommission|invalid model|402|payment required|billing|subscription/i.test(
+    /404|model_not_found|model not found|does not exist|decommission|deactivated|invalid model/i.test(
       message,
     )
   ) {
-    unavailableModels.add(`${layer.key}:${layer.modelId}`);
+    unavailableModels.add(layerKeyOf(layer));
   }
+}
+
+/**
+ * A provider that needs credits or a new key is not coming back this minute.
+ * Blocking the whole layer keeps it from costing one failed round trip per turn.
+ */
+const layerBlockedUntil = new Map<string, number>();
+
+export function markGatewayBlocked(layer: GatewayLayer, error: unknown): boolean {
+  const kind = classifyGatewayFailure(error);
+  if (kind !== 'billing' && kind !== 'auth') return false;
+  layerBlockedUntil.set(layerKeyOf(layer), Date.now() + cooldownMsFor(kind, error));
+  return true;
+}
+
+export function layerBlockedMs(layer: GatewayLayer): number {
+  const until = layerBlockedUntil.get(layerKeyOf(layer));
+  if (!until) return 0;
+  const left = until - Date.now();
+  if (left <= 0) {
+    layerBlockedUntil.delete(layerKeyOf(layer));
+    return 0;
+  }
+  return left;
 }
 
 /**
@@ -61,7 +153,7 @@ const LATENCY_TTL_MS = 10 * 60 * 1000;
 const UNMEASURED_SCORE = 5_000;
 
 export function recordGatewayLatency(layer: GatewayLayer, ttftMs: number): void {
-  layerLatency.set(`${layer.key}:${layer.modelId}`, { ttftMs, at: Date.now() });
+  layerLatency.set(layerKeyOf(layer), { ttftMs, at: Date.now() });
 }
 
 /**
@@ -73,155 +165,83 @@ const FAILURE_PENALTY_MS = 60_000;
 const FAILURE_TTL_MS = 2 * 60 * 1000;
 
 export function recordGatewayFailure(layer: GatewayLayer): void {
-  layerLatency.set(`${layer.key}:${layer.modelId}`, { ttftMs: FAILURE_PENALTY_MS, at: Date.now() });
+  layerLatency.set(layerKeyOf(layer), { ttftMs: FAILURE_PENALTY_MS, at: Date.now() });
 }
 
 /**
  * A 429 is a timed door, not a broken upstream. Remember when it opens again so
  * the next step skips the layer instead of paying for another rejection.
+ * `Retry-After` and quota reset headers are honoured when the provider sends them.
  */
 const layerCooldown = new Map<string, number>();
 
-function readRetryAfterMs(error: unknown): number | null {
-  if (!error || typeof error !== 'object') return null;
-  const record = error as Record<string, unknown>;
-  const headers = record.responseHeaders as Record<string, string> | undefined;
-  const raw =
-    headers?.['retry-after'] ??
-    headers?.['x-ratelimit-reset-requests'] ??
-    headers?.['x-ratelimit-reset-tokens'];
-  if (!raw) return null;
-  const seconds = Number.parseFloat(String(raw).replace(/s$/, ''));
-  if (!Number.isFinite(seconds)) return null;
-  return Math.max(0, Math.min(seconds, 120)) * 1000;
-}
-
 export function recordGatewayRateLimit(layer: GatewayLayer, error: unknown): void {
-  const wait = readRetryAfterMs(error) ?? 20_000;
-  const key = `${layer.key}:${layer.modelId}`;
-  layerCooldown.set(key, Date.now() + Math.max(wait, 1_000));
+  const wait = cooldownMsFor(classifyGatewayFailure(error), error);
+  layerCooldown.set(layerKeyOf(layer), Date.now() + Math.max(wait, 1_000));
 }
 
 export function layerCooldownMs(layer: GatewayLayer): number {
-  const until = layerCooldown.get(`${layer.key}:${layer.modelId}`);
+  const until = layerCooldown.get(layerKeyOf(layer));
   if (!until) return 0;
   const left = until - Date.now();
   if (left <= 0) {
-    layerCooldown.delete(`${layer.key}:${layer.modelId}`);
+    layerCooldown.delete(layerKeyOf(layer));
     return 0;
   }
   return left;
 }
 
+/**
+ * Real quota numbers, for providers that send them (LLM Gateway:
+ * `x-ratelimit-limit/remaining/reset`). Providers that send nothing simply never
+ * populate this map and are paced by 429s only.
+ */
+const layerQuota = new Map<string, { remaining: number | null; resetAtMs: number | null }>();
+
+export function recordGatewayQuota(
+  layer: GatewayLayer,
+  headers: Headers | Record<string, string> | null,
+): void {
+  const snapshot = parseQuotaSnapshot(headers);
+  if (!snapshot) return;
+  layerQuota.set(layerKeyOf(layer), { remaining: snapshot.remaining, resetAtMs: snapshot.resetAtMs });
+}
+
+/** Switch away *before* the provider starts rejecting: remaining quota is 0. */
+export function layerQuotaExhausted(layer: GatewayLayer): boolean {
+  const quota = layerQuota.get(layerKeyOf(layer));
+  if (!quota || quota.remaining === null) return false;
+  if (quota.remaining > 0) return false;
+  if (quota.resetAtMs !== null && Date.now() >= quota.resetAtMs) {
+    layerQuota.delete(layerKeyOf(layer));
+    return false;
+  }
+  return true;
+}
+
 function latencyScore(layer: GatewayLayer): number {
-  const entry = layerLatency.get(`${layer.key}:${layer.modelId}`);
+  const entry = layerLatency.get(layerKeyOf(layer));
   if (!entry) return UNMEASURED_SCORE;
   const ttl = entry.ttftMs >= FAILURE_PENALTY_MS ? FAILURE_TTL_MS : LATENCY_TTL_MS;
   if (Date.now() - entry.at > ttl) return UNMEASURED_SCORE;
   return entry.ttftMs;
 }
 
-function openAiCompatible(
-  baseURL: string,
-  apiKey: string,
-  modelId: string,
-  headers?: Record<string, string>,
-): () => LanguageModel {
-  return () =>
-    createOpenAI({
-      baseURL,
-      apiKey,
-      name: 'exelyn-free',
-      ...(headers ? { headers } : {}),
-    }).chat(modelId);
+/** 0 healthy · 1 quota nearly gone · 2 cooling down · 3 needs operator action. */
+function layerPenalty(layer: GatewayLayer): number {
+  if (layerBlockedMs(layer) > 0) return 3;
+  if (layerCooldownMs(layer) > 0) return 2;
+  if (layerQuotaExhausted(layer)) return 1;
+  return 0;
 }
-
-const env = (name: string) => process.env[name]?.trim() ?? '';
-
-/** A placeholder or truncated value must count as "not configured". */
-function hasSecret(name: string): boolean {
-  const value = env(name);
-  if (value.length < 8) return false;
-  if (/^\[.*\]$/.test(value)) return false;
-  if (/^(changeme|placeholder|your[_-]|xxx+$)/i.test(value)) return false;
-  return true;
-}
-
-export const GATEWAY_LAYERS: GatewayLayer[] = [
-  {
-    // Gemini is the vision path: the free tier reads images and calls tools.
-    key: 'gemini',
-    supportsTools: true,
-    supportsVision: true,
-    modelId: env('GEMINI_MODEL') || 'gemini-2.0-flash',
-    firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () =>
-      hasSecret('GEMINI_API_KEY') ||
-      hasSecret('GOOGLE_GENERATIVE_AI_API_KEY') ||
-      hasSecret('GOOGLE_API_KEY'),
-    create: openAiCompatible(
-      'https://generativelanguage.googleapis.com/v1beta/openai',
-      env('GEMINI_API_KEY') || env('GOOGLE_GENERATIVE_AI_API_KEY') || env('GOOGLE_API_KEY'),
-      env('GEMINI_MODEL') || 'gemini-2.0-flash',
-    ),
-  },
-  {
-    key: 'groq',
-    supportsTools: true,
-    modelId: env('GROQ_MODEL') || 'openai/gpt-oss-120b',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => hasSecret('GROQ_API_KEY'),
-    create: openAiCompatible(
-      'https://api.groq.com/openai/v1',
-      env('GROQ_API_KEY'),
-      env('GROQ_MODEL') || 'openai/gpt-oss-120b',
-    ),
-  },
-  {
-    // Same key, second model: the 20B answers while the 120B is rate limited.
-    key: 'groq',
-    supportsTools: true,
-    modelId: 'openai/gpt-oss-20b',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => hasSecret('GROQ_API_KEY'),
-    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-20b'),
-  },
-  {
-    key: 'kilo',
-    supportsTools: true,
-    modelId: 'kilo-auto/free',
-    firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => hasSecret('KILO_API_KEY'),
-    create: openAiCompatible('https://api.kilo.ai/api/openrouter', env('KILO_API_KEY'), 'kilo-auto/free'),
-  },
-  {
-    key: 'github-models',
-    supportsTools: true,
-    supportsVision: true,
-    modelId: 'openai/gpt-4o-mini',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => hasSecret('GITHUB_TOKEN'),
-    create: openAiCompatible('https://models.github.ai/inference', env('GITHUB_TOKEN'), 'openai/gpt-4o-mini'),
-  },
-  {
-    key: 'openrouter',
-    supportsTools: true,
-    modelId: 'openrouter/free',
-    firstTokenMs: FIRST_TOKEN_MS + 1_000,
-    isConfigured: () => hasSecret('OPENROUTER_API_KEY'),
-    create: openAiCompatible('https://openrouter.ai/api/v1', env('OPENROUTER_API_KEY'), 'openrouter/free', {
-      'HTTP-Referer': env('NEXT_PUBLIC_APP_URL') || 'https://exelyn.ai',
-      'X-Title': 'EXELYN AI',
-    }),
-  },
-];
 
 export const EXELYN_BUSY_MESSAGE =
   'Layanan EXELYN Auto-Free sedang sibuk. Silakan coba beberapa saat lagi.';
 
 /**
- * Configured layers in the order dictated by the task profile. Layers without a
- * key are dropped silently, so a partially configured deployment still works.
+ * Configured layers in the order dictated by the task profile (or by
+ * `GATEWAY_ORDER`). Layers without a key are dropped silently, so a partially
+ * configured deployment still works.
  *
  * In agent mode, layers that cannot emit native tool calls are moved to the end
  * of the chain instead of being removed: they are a last-resort answer, never a
@@ -231,13 +251,13 @@ export function gatewayLayersFor(
   profile: BrainProfile,
   options: { toolsOnly?: boolean; vision?: boolean } = {},
 ): GatewayLayer[] {
-  const rank = new Map(BRAIN_PRIORITY[profile].map((key, index) => [key, index]));
+  const rank = profileRank(profile);
+  const disabled = disabledProviders();
   const ordered = GATEWAY_LAYERS.filter(
-    (layer) => layer.isConfigured() && !isGatewayModelUnavailable(layer),
+    (layer) => !disabled.has(layer.key) && layer.isConfigured() && !isGatewayModelUnavailable(layer),
   ).sort((a, b) => {
-    // A layer that is still serving its 429 timeout is a known dead end.
-    const byCooldown = Number(layerCooldownMs(a) > 0) - Number(layerCooldownMs(b) > 0);
-    if (byCooldown !== 0) return byCooldown;
+    const byPenalty = layerPenalty(a) - layerPenalty(b);
+    if (byPenalty !== 0) return byPenalty;
     if (options.vision) {
       const byVision = Number(!a.supportsVision) - Number(!b.supportsVision);
       if (byVision !== 0) return byVision;
@@ -255,8 +275,10 @@ export function gatewayLayersFor(
 
 /** Layers that can drive the agent, i.e. emit native tool calls. */
 export function configuredGatewayLayers(options: { toolsOnly?: boolean } = {}): GatewayLayer[] {
+  const disabled = disabledProviders();
   return GATEWAY_LAYERS.filter(
-    (layer) => layer.isConfigured() && (!options.toolsOnly || layer.supportsTools),
+    (layer) =>
+      !disabled.has(layer.key) && layer.isConfigured() && (!options.toolsOnly || layer.supportsTools),
   );
 }
 

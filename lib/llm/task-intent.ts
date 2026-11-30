@@ -8,17 +8,24 @@
 
 export type BrainProfile = 'fast-chat' | 'code-specialist' | 'agent-architect';
 
-export type BrainLayerKey = 'kilo' | 'github-models' | 'groq' | 'openrouter' | 'gemini';
+export type BrainLayerKey =
+  | 'groq'
+  | 'kilo'
+  | 'gemini'
+  | 'github-models'
+  | 'zai'
+  | 'llm-gateway'
+  | 'openrouter';
 
 /**
- * Priority order per profile. Every profile keeps the full six-layer chain; only
- * the head changes, so a 429/503 on the preferred brain falls through to the
- * next best one in milliseconds.
+ * Priority order per profile. Every profile keeps the full chain; only the head
+ * changes, so a 429/503 on the preferred brain falls through to the next best
+ * one in milliseconds. `GATEWAY_ORDER` overrides this at deploy time.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['groq', 'gemini', 'github-models', 'openrouter', 'kilo'],
-  'code-specialist': ['groq', 'kilo', 'gemini', 'openrouter', 'github-models'],
-  'agent-architect': ['groq', 'kilo', 'gemini', 'openrouter', 'github-models'],
+  'fast-chat': ['groq', 'gemini', 'github-models', 'zai', 'llm-gateway', 'openrouter', 'kilo'],
+  'code-specialist': ['groq', 'kilo', 'zai', 'gemini', 'llm-gateway', 'openrouter', 'github-models'],
+  'agent-architect': ['groq', 'kilo', 'zai', 'gemini', 'llm-gateway', 'openrouter', 'github-models'],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';

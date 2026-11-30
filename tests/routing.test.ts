@@ -113,6 +113,27 @@ describe('decideRotation', () => {
     });
   });
 
+  it('rotates past a provider-scoped credential or billing error', () => {
+    // Each gateway has its own key: a 401/402 from one says nothing about the next.
+    for (const error of [{ status: 401 }, { status: 402 }, new Error('insufficient credits')]) {
+      expect(
+        decideRotation({ contentPublished: false, attemptsLeft: 3, error, providerScoped: true }),
+      ).toEqual({ rotate: true, reason: 'retryable-error' });
+    }
+  });
+
+  it('never replays a turn whose side effect already ran', () => {
+    expect(
+      decideRotation({
+        contentPublished: false,
+        attemptsLeft: 3,
+        error: { status: 500 },
+        providerScoped: true,
+        sideEffectRan: true,
+      }),
+    ).toEqual({ rotate: false, reason: 'side-effects-ran' });
+  });
+
   it('stops when the attempt budget is exhausted', () => {
     expect(decideRotation({ contentPublished: false, attemptsLeft: 0, error: { status: 500 } })).toEqual({
       rotate: false,

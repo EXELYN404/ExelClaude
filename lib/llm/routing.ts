@@ -132,13 +132,25 @@ export function isPermanentError(error: unknown): boolean {
 
 export interface RotationDecision {
   rotate: boolean;
-  reason: 'permanent-error' | 'stream-already-started' | 'no-attempts-left' | 'retryable-error';
+  reason:
+    | 'permanent-error'
+    | 'stream-already-started'
+    | 'side-effects-ran'
+    | 'no-attempts-left'
+    | 'retryable-error';
 }
 
 /**
  * Decide whether a failed attempt may be retried on another model. Once any
  * content reached the client we stop: switching models mid-stream would splice
  * two different answers together.
+ *
+ * Two flags make this safe for a multi-provider chain:
+ * - `providerScoped`: each gateway has its own key, quota and model list, so a
+ *   401/402/404 from one says nothing about the next. Those rotate instead of
+ *   ending the turn.
+ * - `sideEffectRan`: a tool that writes, pushes or runs a command already
+ *   happened; replaying the request on another provider could duplicate it.
  */
 export function decideRotation(input: {
   contentPublished: boolean;
@@ -147,8 +159,15 @@ export function decideRotation(input: {
   /** The caller can rewrite the streamed text under the same message id, so a
    *  mid-stream provider fault is recoverable instead of fatal. */
   restartable?: boolean;
+  /** The error belongs to one upstream of a multi-provider chain. */
+  providerScoped?: boolean;
+  /** A mutating tool already executed during this attempt. */
+  sideEffectRan?: boolean;
 }): RotationDecision {
-  if (isPermanentError(input.error)) return { rotate: false, reason: 'permanent-error' };
+  if (input.sideEffectRan) return { rotate: false, reason: 'side-effects-ran' };
+  if (!input.providerScoped && isPermanentError(input.error)) {
+    return { rotate: false, reason: 'permanent-error' };
+  }
   if (input.contentPublished && !input.restartable) {
     return { rotate: false, reason: 'stream-already-started' };
   }

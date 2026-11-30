@@ -45,6 +45,7 @@ import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
   hasAnyGateway,
+  markGatewayBlocked,
   markGatewayModelUnavailable,
   recordGatewayFailure,
   recordGatewayLatency,
@@ -53,6 +54,8 @@ import {
   visionLayer,
   type GatewayLayer,
 } from '@/lib/llm/gateways';
+import { classifyGatewayFailure } from '@/lib/llm/gateway-health';
+import { MUTATING_TOOL_NAMES } from './tools';
 import { buildRepoMap, readProjectMemory } from './context';
 import { buildUserContent, type UserContentAttachment } from '@/lib/attachments/shared';
 import type { BrainProfile } from '@/lib/llm/task-intent';
@@ -483,10 +486,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       let publishedChars = 0;
 
       let productiveToolCount = 0;
+      // A mutating tool already changed the workspace/push target in this
+      // attempt; replaying the request elsewhere could duplicate the effect.
+      let mutatingToolCount = 0;
       let stepError: unknown = null;
       const tools = isChatMode ? undefined : createAgentTools(workspace, {
         onToolStart: async (name, input) => {
           if (name !== 'finish') productiveToolCount += 1;
+          if (MUTATING_TOOL_NAMES.has(name)) mutatingToolCount += 1;
           publishStatus(projectId, requestId, 'running', `Running ${name}…`);
           if (name === 'finish') return;
 
@@ -731,9 +738,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
         if (candidate.layer) {
+          const kind = classifyGatewayFailure(error);
           markGatewayModelUnavailable(candidate.layer, error);
           recordGatewayFailure(candidate.layer);
-          if (isQuotaExhausted(error)) recordGatewayRateLimit(candidate.layer, error);
+          // Billing/auth problems outlive the turn: park the layer for minutes
+          // instead of paying one failed round trip per request.
+          if (!markGatewayBlocked(candidate.layer, error) && kind !== 'model-missing') {
+            recordGatewayRateLimit(candidate.layer, error);
+          }
         }
         console.log(
           `[Agent] fail provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
@@ -764,21 +776,27 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           contentPublished: publishedChars > 0,
           attemptsLeft: maxAttempts - attemptIndex - 1,
           error,
+          // Each gateway has its own key and quota: a 401/402/404 from one says
+          // nothing about the next.
+          providerScoped: Boolean(candidate.layer),
+          sideEffectRan: mutatingToolCount > 0,
           // The retry rewrites the same assistant message, so partial text from
           // a broken upstream does not have to end the turn.
           restartable: true,
         });
         if (!decision.rotate) {
           failureReason =
-            candidate.id === EXELYN_FREE_MODEL_ID
-              ? (lastError as Error).message
-              : isQuotaExhausted(error)
-              ? QUOTA_EXHAUSTED_MESSAGE
-              : decision.reason === 'stream-already-started'
-                ? 'The model failed after it had already started answering. Please retry.'
-                : decision.reason === 'permanent-error'
-                  ? 'OpenRouter rejected the request. Check the API key and model access, then retry.'
-                  : 'Every available free model failed. Please retry in a moment.';
+            decision.reason === 'side-effects-ran'
+              ? 'Model berhenti setelah menjalankan aksi (menulis file / perintah). Perubahan sudah tersimpan; kirim ulang instruksi untuk melanjutkan.'
+              : candidate.id === EXELYN_FREE_MODEL_ID
+                ? (lastError as Error).message
+                : isQuotaExhausted(error)
+                  ? QUOTA_EXHAUSTED_MESSAGE
+                  : decision.reason === 'stream-already-started'
+                    ? 'The model failed after it had already started answering. Please retry.'
+                    : decision.reason === 'permanent-error'
+                      ? 'OpenRouter rejected the request. Check the API key and model access, then retry.'
+                      : 'Every available free model failed. Please retry in a moment.';
           break;
         }
         // Rotation is invisible: the user asked one question and gets one answer.

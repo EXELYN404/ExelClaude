@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const KEYS = {
+  GROQ_API_KEY: 'groq-test-key',
+  KILO_API_KEY: 'kilo-test-key',
+  OPENROUTER_API_KEY: 'openrouter-test-key',
+  ZAI_API_KEY: 'zai-test-key',
+  LLM_GATEWAY_API_KEY: 'llmgtwy-test-key',
+};
+
+async function loadGateways(extra: Record<string, string> = {}) {
+  vi.resetModules();
+  for (const [key, value] of Object.entries({ ...KEYS, ...extra })) vi.stubEnv(key, value);
+  vi.stubEnv('GITHUB_TOKEN', '');
+  vi.stubEnv('GEMINI_API_KEY', '');
+  return import('@/lib/llm/gateways');
+}
+
+beforeEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('provider registry', () => {
+  it('points Z.AI at the documented OpenAI-compatible endpoint and free model', async () => {
+    const { PROVIDERS } = await import('@/lib/llm/providers');
+    const zai = PROVIDERS.find((provider) => provider.key === 'zai');
+    expect(zai?.baseURL).toBe('https://api.z.ai/api/paas/v4');
+    expect(zai?.models.map((model) => model.id)).toContain('glm-4.5-flash');
+    expect(zai?.apiKeyEnv).toEqual(['ZAI_API_KEY']);
+    // Z.AI sends no rate-limit headers, so the chain must not pretend it can
+    // read a live remaining-quota figure from it.
+    expect(zai?.quotaHeaders).toEqual([]);
+  });
+
+  it('points LLM Gateway at its documented base URL and declares the quota headers it really sends', async () => {
+    const { PROVIDERS } = await import('@/lib/llm/providers');
+    const gateway = PROVIDERS.find((provider) => provider.key === 'llm-gateway');
+    expect(gateway?.baseURL).toBe('https://api.llmgateway.io/v1');
+    expect(gateway?.models[0].id).toBe('auto');
+    expect(gateway?.apiKeyEnv).toEqual(['LLM_GATEWAY_API_KEY']);
+    expect(gateway?.quotaHeaders).toEqual([
+      'x-ratelimit-limit',
+      'x-ratelimit-remaining',
+      'x-ratelimit-reset',
+    ]);
+  });
+
+  it('adds both new gateways to the chain only when their key is set', async () => {
+    const { gatewayCandidates } = await loadGateways({ ZAI_API_KEY: '', LLM_GATEWAY_API_KEY: '' });
+    const withoutKeys = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
+    expect(withoutKeys).not.toContain('zai');
+    expect(withoutKeys).not.toContain('llm-gateway');
+
+    vi.resetModules();
+    vi.stubEnv('ZAI_API_KEY', KEYS.ZAI_API_KEY);
+    vi.stubEnv('LLM_GATEWAY_API_KEY', KEYS.LLM_GATEWAY_API_KEY);
+    const withKeys = (await import('@/lib/llm/gateways')).gatewayCandidates({ toolsOnly: true });
+    const keys = withKeys.map((entry) => entry.layerKey);
+    expect(keys).toContain('zai');
+    expect(keys).toContain('llm-gateway');
+  });
+
+  it('treats a placeholder key as missing', async () => {
+    const { gatewayCandidates } = await loadGateways({
+      ZAI_API_KEY: '[SENSITIVE]',
+      LLM_GATEWAY_API_KEY: 'placeholder',
+    });
+    const keys = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
+    expect(keys).not.toContain('zai');
+    expect(keys).not.toContain('llm-gateway');
+  });
+
+  it('lets ZAI_MODEL override the upstream model id', async () => {
+    const { gatewayCandidates } = await loadGateways({ ZAI_MODEL: 'glm-4.6' });
+    const zai = gatewayCandidates({ toolsOnly: true }).find((entry) => entry.layerKey === 'zai');
+    expect(zai?.modelId).toBe('glm-4.6');
+  });
+
+  it('never exposes the API key through a candidate', async () => {
+    const { gatewayCandidates } = await loadGateways();
+    const serialized = JSON.stringify(gatewayCandidates({ toolsOnly: true }));
+    for (const secret of Object.values(KEYS)) expect(serialized).not.toContain(secret);
+  });
+});
+
+describe('configurable order', () => {
+  it('puts GATEWAY_ORDER first, ahead of the profile priority', async () => {
+    const { gatewayCandidates } = await loadGateways({ GATEWAY_ORDER: 'zai,groq' });
+    const keys = gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' }).map((e) => e.layerKey);
+    expect(keys[0]).toBe('zai');
+    expect(keys[1]).toBe('groq');
+  });
+
+  it('drops providers listed in GATEWAY_DISABLED', async () => {
+    const { gatewayCandidates } = await loadGateways({ GATEWAY_DISABLED: 'zai,llm-gateway' });
+    const keys = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
+    expect(keys).not.toContain('zai');
+    expect(keys).not.toContain('llm-gateway');
+  });
+});
+
+describe('failover health', () => {
+  it('sinks a layer that answered 429 with Retry-After to the back of the chain', async () => {
+    const { gatewayCandidates, recordGatewayRateLimit } = await loadGateways();
+    const before = gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
+    const target = before.find((entry) => entry.layerKey === 'groq');
+    expect(target).toBeDefined();
+
+    recordGatewayRateLimit(
+      target!.layer,
+      Object.assign(new Error('rate limit'), {
+        statusCode: 429,
+        responseHeaders: { 'retry-after': '60' },
+      }),
+    );
+
+    const after = gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
+    expect(after[after.length - 1].layerKey).toBe('groq');
+  });
+
+  it('parks a provider that has no credits instead of probing it every turn', async () => {
+    const { gatewayCandidates, markGatewayBlocked, layerBlockedMs } = await loadGateways();
+    const candidate = gatewayCandidates({ toolsOnly: true }).find((entry) => entry.layerKey === 'zai');
+    const billing = Object.assign(new Error('{"error":{"code":"1113","message":"Insufficient balance"}}'), {
+      statusCode: 429,
+    });
+
+    expect(markGatewayBlocked(candidate!.layer, billing)).toBe(true);
+    expect(layerBlockedMs(candidate!.layer)).toBeGreaterThan(60_000);
+
+    const after = gatewayCandidates({ toolsOnly: true, profile: 'code-specialist' });
+    expect(after[after.length - 1].layerKey).toBe('zai');
+  });
+
+  it('switches away before the limit when the provider reports zero remaining', async () => {
+    const { gatewayCandidates, recordGatewayQuota, layerQuotaExhausted } = await loadGateways();
+    const candidate = gatewayCandidates({ toolsOnly: true }).find(
+      (entry) => entry.layerKey === 'llm-gateway',
+    );
+    recordGatewayQuota(
+      candidate!.layer,
+      new Headers({
+        'x-ratelimit-limit': '600',
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
+      }),
+    );
+    expect(layerQuotaExhausted(candidate!.layer)).toBe(true);
+
+    const after = gatewayCandidates({ toolsOnly: true });
+    expect(after[after.length - 1].layerKey).toBe('llm-gateway');
+  });
+
+  it('keeps a provider usable when its quota window has already reset', async () => {
+    const { gatewayCandidates, recordGatewayQuota, layerQuotaExhausted } = await loadGateways();
+    const candidate = gatewayCandidates({ toolsOnly: true }).find(
+      (entry) => entry.layerKey === 'llm-gateway',
+    );
+    recordGatewayQuota(
+      candidate!.layer,
+      new Headers({
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) - 5),
+      }),
+    );
+    expect(layerQuotaExhausted(candidate!.layer)).toBe(false);
+  });
+
+  it('ignores quota headers from providers that do not send them', async () => {
+    const { gatewayCandidates, recordGatewayQuota, layerQuotaExhausted } = await loadGateways();
+    const candidate = gatewayCandidates({ toolsOnly: true }).find((entry) => entry.layerKey === 'zai');
+    recordGatewayQuota(candidate!.layer, new Headers({ 'x-request-id': 'abc' }));
+    expect(layerQuotaExhausted(candidate!.layer)).toBe(false);
+  });
+
+  it('reports no chain at all when every key is missing', async () => {
+    vi.resetModules();
+    for (const key of [...Object.keys(KEYS), 'GEMINI_API_KEY', 'GITHUB_TOKEN']) vi.stubEnv(key, '');
+    const gateways = await import('@/lib/llm/gateways');
+    expect(gateways.hasAnyGateway()).toBe(false);
+    expect(gateways.gatewayCandidates({ toolsOnly: true })).toEqual([]);
+  });
+
+  it('builds a usable model for a configured layer without touching the network', async () => {
+    const { gatewayCandidates } = await loadGateways();
+    const candidate = gatewayCandidates({ toolsOnly: true }).find((entry) => entry.layerKey === 'zai');
+    const model = candidate!.createModel();
+    expect(model).toBeDefined();
+    expect((model as unknown as { modelId?: string }).modelId).toBe('glm-4.5-flash');
+  });
+});
