@@ -26,7 +26,11 @@ export interface UseWebContainerResult {
   error: string | null;
   logs: WorkspaceLogLine[];
   isBooting: boolean;
-  start: () => Promise<void>;
+  start: (options?: { verify?: boolean }) => Promise<void>;
+  /** Boots with a build/type-check gate before the dev server starts. */
+  startVerified: () => Promise<void>;
+  /** Re-runs the build/type check on the live workspace. */
+  verify: () => Promise<void>;
   stop: () => Promise<void>;
   syncFiles: (files: ProjectFileInput[]) => Promise<void>;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -71,7 +75,8 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
     };
   }, []);
 
-  const start = useCallback(async () => {
+  const bootWorkspace = useCallback(
+    async (options: { verify?: boolean } = {}) => {
     setError(null);
     try {
       if (startedFor.current && startedFor.current !== projectId) {
@@ -87,15 +92,36 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
       const payload = (await response.json()) as WorkspaceFileResponse;
       const files = payload.data?.files ?? [];
       startedFor.current = projectId;
-      const nextUrl = await webcontainerManager.start(files);
+      const nextUrl = await webcontainerManager.start(files, options);
       setUrl(nextUrl);
     } catch (bootError) {
       const text = bootError instanceof Error ? bootError.message : 'Failed to start the preview';
       setError(text);
       setStatus('error');
       setMessage(text);
+      throw bootError;
     }
-  }, [projectId]);
+    },
+    [projectId],
+  );
+
+  /** Manual start: failures land in `error`, never as an unhandled rejection. */
+  const start = useCallback(
+    async (options: { verify?: boolean } = {}) => {
+      try {
+        await bootWorkspace(options);
+      } catch {
+        // bootWorkspace already published the message.
+      }
+    },
+    [bootWorkspace],
+  );
+
+  /** Boots the workspace and refuses to start the dev server if the build fails. */
+  const startVerified = useCallback(() => bootWorkspace({ verify: true }), [bootWorkspace]);
+
+  /** Re-runs the build/type check against the workspace that is already live. */
+  const verify = useCallback(() => webcontainerManager.verify(), []);
 
   const stop = useCallback(async () => {
     await webcontainerManager.stop();
@@ -124,6 +150,8 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
     logs,
     isBooting: status === 'booting' || status === 'mounting' || status === 'installing' || status === 'starting',
     start,
+    startVerified,
+    verify,
     stop,
     syncFiles,
     writeFile,

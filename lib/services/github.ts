@@ -61,6 +61,45 @@ export async function getGithubUser(userId: string): Promise<GitHubUserInfo> {
   }
 }
 
+export interface GithubContextState {
+  connected: boolean;
+  login: string | null;
+  owner: string | null;
+  repo: string | null;
+  branch: string | null;
+}
+
+/** Never throws: the prompt needs a snapshot, not an error path. */
+export async function getGithubContextState(
+  userId: string,
+  projectId: string,
+): Promise<GithubContextState> {
+  let login: string | null = null;
+  try {
+    const user = await getAuthenticatedUser(userId);
+    login = user.login;
+  } catch {
+    return { connected: false, login: null, owner: null, repo: null, branch: null };
+  }
+
+  let owner: string | null = null;
+  let repo: string | null = null;
+  let branch: string | null = null;
+  try {
+    const service = await getProjectService(projectId, 'github');
+    const data = service?.serviceData as Record<string, unknown> | undefined;
+    if (typeof data?.owner === 'string' && typeof data?.repo_name === 'string') {
+      owner = data.owner;
+      repo = data.repo_name;
+      branch = typeof data.default_branch === 'string' ? data.default_branch : null;
+    }
+  } catch {
+    // No linked repo is a normal state, not a failure.
+  }
+
+  return { connected: true, login, owner, repo, branch };
+}
+
 export async function checkRepositoryAvailability(userId: string, repoName: string) {
   try {
     const user = await getAuthenticatedUser(userId);

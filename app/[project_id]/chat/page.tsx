@@ -17,7 +17,7 @@ import UsagePanel from '@/components/usage/UsagePanel';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
 import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
 import CommandRunner from '@/components/chat/CommandRunner';
-import { webcontainerManager } from '@/lib/webcontainer/manager';
+import { webcontainerManager, WorkspaceVerificationError } from '@/lib/webcontainer/manager';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
@@ -414,6 +414,8 @@ export default function ChatPage() {
     error: workspaceError,
     logs: workspaceLogs,
     start: startWorkspace,
+    startVerified: startVerifiedWorkspace,
+    verify: verifyWorkspace,
     stop: stopWorkspace,
     syncFiles: syncWorkspaceFiles,
     writeFile: writeWorkspaceFile,
@@ -2785,6 +2787,80 @@ const persistProjectPreferences = useCallback(
     });
   }, [fetchFilesFingerprint]);
   
+  // After a turn that changed files: build/type-check first, then ask before
+  // spending memory on a preview. A failing build never reaches the dev server.
+  const [autoVerify, setAutoVerify] = useState<{
+    state: 'idle' | 'running' | 'clean' | 'failed';
+    message?: string;
+    output?: string;
+  }>({ state: 'idle' });
+  const [awaitingPreviewConsent, setAwaitingPreviewConsent] = useState(false);
+  const autoVerifyBusy = useRef(false);
+
+  const runPreviewPipeline = useCallback(async () => {
+    if (autoVerifyBusy.current) return;
+    autoVerifyBusy.current = true;
+    setAutoVerify({ state: 'running', message: 'Menjalankan build & type check…' });
+    try {
+      if (webcontainerManager.isRunning) {
+        await syncProjectIntoWorkspace();
+        await verifyWorkspace();
+      } else {
+        await startVerifiedWorkspace();
+      }
+      setAutoVerify({ state: 'clean' });
+      setAwaitingPreviewConsent(true);
+    } catch (error) {
+      if (error instanceof WorkspaceVerificationError) {
+        setAutoVerify({
+          state: 'failed',
+          message: `Build gagal (${error.command})`,
+          output: error.output,
+        });
+        setPreviewError(error.output);
+      } else if (error instanceof Error && /no package\.json/i.test(error.message)) {
+        // A project without an app yet: nothing to verify, stay quiet.
+        setAutoVerify({ state: 'idle' });
+      } else {
+        setAutoVerify({
+          state: 'failed',
+          message: error instanceof Error ? error.message : 'Build gagal',
+        });
+      }
+    } finally {
+      autoVerifyBusy.current = false;
+    }
+  }, [startVerifiedWorkspace, syncProjectIntoWorkspace, verifyWorkspace]);
+
+  const approvePreview = useCallback(() => {
+    setAwaitingPreviewConsent(false);
+    setAutoVerify({ state: 'idle' });
+    setShowPreview(true);
+  }, []);
+
+  const declinePreview = useCallback(async () => {
+    setAwaitingPreviewConsent(false);
+    setAutoVerify({ state: 'idle' });
+    setPreviewUrl(null);
+    await stopWorkspace();
+  }, [stopWorkspace]);
+
+  const fixBuildWithAI = useCallback(async () => {
+    const output = autoVerify.output?.trim() || autoVerify.message || 'Build failed';
+    setAutoVerify({ state: 'idle' });
+    await runActRef.current(
+      [
+        'The project build fails. Fix every error so `npm run build` (or `tsc --noEmit`) passes cleanly.',
+        '',
+        '```',
+        output.split('\n').slice(0, 40).join('\n'),
+        '```',
+        '',
+        'Do not change the design or the existing features; only fix what breaks the build.',
+      ].join('\n'),
+    );
+  }, [autoVerify]);
+
   useEffect(() => {
     if (!hasActiveRequests) {
       if (previousActiveState.current) {
@@ -2797,7 +2873,10 @@ const persistProjectPreferences = useCallback(
             const current = await fetchFilesFingerprint();
             const baseline = lastFilesFingerprintRef.current;
             if (current) lastFilesFingerprintRef.current = current;
-            if (shouldSuggestPreview(baseline, current)) setPreviewSuggested(true);
+            if (shouldSuggestPreview(baseline, current)) {
+              setPreviewSuggested(true);
+              void runPreviewPipeline();
+            }
           })();
         }
         // AI just finished a turn: invalidate clean tab cache and refresh tree, open file, preview, and history
@@ -2821,7 +2900,7 @@ const persistProjectPreferences = useCallback(
     }
 
     previousActiveState.current = hasActiveRequests;
-  }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, fetchFilesFingerprint, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory]);
+  }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, fetchFilesFingerprint, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory, runPreviewPipeline]);
 
   // Tear the preview down after a stretch without interaction; one click brings
   // it back. A running WebContainer holds hundreds of MB even while unused.
@@ -3766,7 +3845,73 @@ const persistProjectPreferences = useCallback(
                     exit={{ opacity: 0 }}
                     style={{ height: '100%' }}
                   >
-                {previewUrl ? (
+                {autoVerify.state === 'running' ? (
+                  <div className="w-full h-full flex items-center justify-center p-6">
+                    <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#0B0B0E] p-6 text-center">
+                      <FaSync size={20} className="mx-auto mb-3 animate-spin text-zinc-400" />
+                      <h3 className="text-base font-semibold text-zinc-100">Memeriksa project</h3>
+                      <p className="mt-1 text-sm text-zinc-400">{autoVerify.message}</p>
+                      <p className="mt-2 text-xs text-zinc-500">Preview hanya dijalankan kalau build bersih.</p>
+                    </div>
+                  </div>
+                ) : autoVerify.state === 'failed' ? (
+                  <div className="w-full h-full flex items-center justify-center p-6">
+                    <div className="max-w-lg w-full rounded-2xl border border-red-500/25 bg-[#0B0B0E] p-6">
+                      <h3 className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+                        <AlertCircle size={16} className="text-red-400" />
+                        Build gagal
+                      </h3>
+                      <p className="mt-1 text-sm text-zinc-400">{autoVerify.message}</p>
+                      {autoVerify.output ? (
+                        <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-black/60 p-3 text-[11px] leading-relaxed text-red-300">
+                          {autoVerify.output}
+                        </pre>
+                      ) : null}
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void fixBuildWithAI()}
+                          className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-black transition-colors hover:bg-zinc-200"
+                        >
+                          Perbaiki dengan AI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAutoVerify({ state: 'idle' })}
+                          className="rounded-lg border border-white/10 px-3 py-2 text-sm text-zinc-300 transition-colors hover:bg-white/5"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : awaitingPreviewConsent ? (
+                  <div className="w-full h-full flex items-center justify-center p-6">
+                    <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#0B0B0E] p-6 text-center">
+                      <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                        <CheckCircle2 size={20} />
+                      </div>
+                      <h3 className="text-base font-semibold text-zinc-100">Build bersih</h3>
+                      <p className="mt-1 text-sm text-zinc-400">Dev server siap dijalankan. Tampilkan preview sekarang?</p>
+                      <div className="mt-5 flex justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={approvePreview}
+                          className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-zinc-200"
+                        >
+                          Tampilkan preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void declinePreview()}
+                          className="rounded-lg border border-white/10 px-4 py-2 text-sm text-zinc-300 transition-colors hover:bg-white/5"
+                        >
+                          Jangan
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : previewUrl ? (
                   <div className="relative w-full h-full bg-[#09090B]/70 flex flex-col">
                     <div className="flex-1 min-h-0 flex items-center justify-center relative overflow-hidden">
                       <div 

@@ -22,9 +22,15 @@ import {
   markUserRequestAsFailed,
 } from '@/lib/services/user-requests';
 import { updateProjectActivity } from '@/lib/services/project';
-import { autoSyncProjectToGitHub, pushWorkspaceToGitHub } from '@/lib/services/github';
+import {
+  autoSyncProjectToGitHub,
+  connectProjectToGitHub,
+  getGithubContextState,
+  pushWorkspaceToGitHub,
+} from '@/lib/services/github';
 import { composeSystem } from '@/lib/agent/system';
 import { createAgentTools, type ToolMemo } from './tools';
+import { buildGithubContext } from './github-context';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
 import {
@@ -119,6 +125,8 @@ function describeToolCall(name: string, input: unknown): string {
       return 'Updated the task list';
     case 'update_project_memory':
       return 'Updated EXELYN.md';
+    case 'create_repo':
+      return `Created repository ${String(args.name ?? '')}`;
     case 'github_push':
       return `Pushed to GitHub: ${String(args.message ?? 'update')}`;
     default:
@@ -324,9 +332,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // where things live without spending a tool round on list_files.
     const contextBlocks: string[] = [];
     if (!isChatMode) {
-      const [repoMap, memory] = await contextPromise;
+      const [[repoMap, memory], githubState] = await Promise.all([
+        contextPromise,
+        getGithubContextState(userId, projectId).catch(() => null),
+      ]);
       if (repoMap) contextBlocks.push(`## Repo Map\n${repoMap}`);
       if (memory) contextBlocks.push(`## Project memory (EXELYN.md)\n${memory}`);
+      if (githubState) contextBlocks.push(buildGithubContext(githubState));
     }
     mark('context');
     const systemPrompt = composeSystem(isChatMode ? 'chat' : 'agent', contextBlocks);
@@ -392,6 +404,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             conversationId: conversationId ?? null,
           });
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
+        },
+        createRepository: async ({ name, description, private: isPrivate }) => {
+          const service = await connectProjectToGitHub(userId, projectId, {
+            repoName: name,
+            description,
+            private: isPrivate ?? true,
+          });
+          return {
+            fullName: `${service.owner}/${service.repo_name}`,
+            url: service.repo_url,
+          };
         },
         pushToGitHub: (input) =>
           pushWorkspaceToGitHub(userId, projectId, {

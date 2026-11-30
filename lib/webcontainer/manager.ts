@@ -3,6 +3,7 @@
 import type { WebContainer, WebContainerProcess } from '@webcontainer/api';
 import { previewUrlFor, sandboxClient, type SandboxMode } from '@/lib/sandbox/client';
 import { needsShell, splitCommand } from './shell-command';
+import { pickVerificationCommand, summarizeBuildFailure } from '@/lib/workspace/verify';
 import { buildFileSystemTree, hasPackageJson, normalizeFilePath, type ProjectFileInput } from './tree';
 
 export type WorkspaceBootStatus =
@@ -23,6 +24,19 @@ export interface WorkspaceLogLine {
 export interface BootProgress {
   status: WorkspaceBootStatus;
   message?: string;
+}
+
+/** Raised when the generated project fails its build/type check. */
+export class WorkspaceVerificationError extends Error {
+  readonly output: string;
+  readonly command: string;
+
+  constructor(output: string, command: string) {
+    super(`Build failed: ${command}`);
+    this.name = 'WorkspaceVerificationError';
+    this.output = output;
+    this.command = command;
+  }
 }
 
 type Listener<T> = (value: T) => void;
@@ -152,19 +166,19 @@ class WebContainerManager {
     if (terminal) return;
   }
 
-  async start(files: ProjectFileInput[]): Promise<string> {
+  async start(files: ProjectFileInput[], options: { verify?: boolean } = {}): Promise<string> {
     if (this.serverUrl && this.devProcess) return this.serverUrl;
     if (this.startPromise) return this.startPromise;
-    this.startPromise = this.runStart(files).finally(() => {
+    this.startPromise = this.runStart(files, options).finally(() => {
       this.startPromise = null;
     });
     return this.startPromise;
   }
 
-  private async runStart(files: ProjectFileInput[]): Promise<string> {
-    const serverUrl = await this.startServerSandbox(files);
+  private async runStart(files: ProjectFileInput[], options: { verify?: boolean } = {}): Promise<string> {
+    const serverUrl = await this.startServerSandbox(files, options);
     if (serverUrl) return serverUrl;
-    return this.runBrowserStart(files);
+    return this.runBrowserStart(files, options);
   }
 
   /**
@@ -172,7 +186,10 @@ class WebContainerManager {
    * whenever the server is cold, unreachable or fails, so the caller can fall
    * back to the in-browser runtime without the user noticing.
    */
-  private async startServerSandbox(files: ProjectFileInput[]): Promise<string | null> {
+  private async startServerSandbox(
+    files: ProjectFileInput[],
+    options: { verify?: boolean } = {},
+  ): Promise<string | null> {
     if (!this.projectId) return null;
 
     this.progress('booting', 'Menghubungkan ke sandbox server (16 GB RAM)…');
@@ -190,6 +207,7 @@ class WebContainerManager {
       });
 
       this.progress('installing', 'Menyiapkan dependensi & dev server di server…');
+      if (options.verify) await this.verifyServerBuild(files);
       const url = await sandboxClient.waitForPreview(this.projectId, 240_000);
 
       this.mode = 'server';
@@ -207,7 +225,10 @@ class WebContainerManager {
     }
   }
 
-  private async runBrowserStart(files: ProjectFileInput[]): Promise<string> {
+  private async runBrowserStart(
+    files: ProjectFileInput[],
+    options: { verify?: boolean } = {},
+  ): Promise<string> {
     this.mode = 'browser';
     if (!this.supported) {
       throw new Error(
@@ -233,12 +254,81 @@ class WebContainerManager {
       throw new Error(`npm install failed with exit code ${installExit}`);
     }
 
+    if (options.verify) await this.verifyBrowserBuild();
+
     this.progress('starting');
     const url = await this.startDevServer(instance);
     this.serverUrl = url;
     for (const listener of this.urlListeners) listener(url);
     this.progress('ready');
     return url;
+  }
+
+  /** Runs the project's build/type check against the live browser workspace. */
+  async verify(): Promise<void> {
+    if (this.mode === 'server' && this.projectId) {
+      const pkg = await sandboxClient.readFile(this.projectId, 'package.json').then((r) => r.content).catch(() => null);
+      const hasTsConfig = await sandboxClient
+        .readFile(this.projectId, 'tsconfig.json')
+        .then(() => true)
+        .catch(() => false);
+      await this.runServerVerification(pkg, hasTsConfig);
+      return;
+    }
+    if (!this.instance) {
+      throw new Error('Preview is not running. Start it before verifying the build.');
+    }
+    await this.verifyBrowserBuild();
+  }
+
+  private async verifyBrowserBuild(): Promise<void> {
+    if (!this.instance) return;
+    const read = async (path: string) => {
+      try {
+        return await this.instance!.fs.readFile(path, 'utf-8');
+      } catch {
+        return null;
+      }
+    };
+    const pkg = await read('package.json');
+    const hasTsConfig = (await read('tsconfig.json')) !== null;
+    const plan = pickVerificationCommand(pkg, hasTsConfig);
+    if (!plan) {
+      this.log('Tidak ada build/tsconfig — verifikasi dilewati.', 'system');
+      return;
+    }
+
+    this.progress('starting', `Memverifikasi ${plan.label}…`);
+    const result = await this.runCommandCapture(plan.command, 300_000);
+    if (result.exitCode !== 0) {
+      throw new WorkspaceVerificationError(summarizeBuildFailure(result.output), plan.command);
+    }
+    this.log(`Verifikasi ${plan.label} lolos.`, 'system');
+  }
+
+  private async verifyServerBuild(files: ProjectFileInput[]): Promise<void> {
+    if (!this.projectId) return;
+    const pkg = files.find((file) => normalizeFilePath(file.path) === 'package.json')?.content ?? null;
+    const hasTsConfig = files.some((file) => normalizeFilePath(file.path) === 'tsconfig.json');
+    await this.runServerVerification(pkg, hasTsConfig);
+  }
+
+  private async runServerVerification(pkg: string | null, hasTsConfig: boolean): Promise<void> {
+    if (!this.projectId) return;
+    const plan = pickVerificationCommand(pkg, hasTsConfig);
+    if (!plan) {
+      this.log('Tidak ada build/tsconfig — verifikasi dilewati.', 'system');
+      return;
+    }
+
+    this.progress('starting', `Memverifikasi ${plan.label}…`);
+    this.emitShell(`\x1b[38;5;245m$ ${plan.command}\x1b[0m\r\n`);
+    const result = await sandboxClient.runCommand(this.projectId, plan.command, undefined, 300_000);
+    this.emitShell(result.output);
+    if (result.exitCode !== 0) {
+      throw new WorkspaceVerificationError(summarizeBuildFailure(result.output), plan.command);
+    }
+    this.log(`Verifikasi ${plan.label} lolos.`, 'system');
   }
 
   private startDevServer(instance: WebContainer): Promise<string> {
@@ -459,9 +549,22 @@ class WebContainerManager {
   ): Promise<{ output: string; exitCode: number }> {
     if (this.mode === 'server' && this.projectId) {
       this.emitShell(`\x1b[38;5;245m$ ${command}\x1b[0m\r\n`);
-      const result = await sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
-      this.emitShell(result.output);
-      return result;
+      try {
+        const result = await sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
+        this.emitShell(result.output);
+        return result;
+      } catch (error) {
+        // A sleeping/unreachable Space must not look like a command failure:
+        // drop the cached health so the next start falls back to the browser.
+        sandboxClient.resetHealth();
+        this.mode = null;
+        this.serverUrl = null;
+        const detail = error instanceof Error ? error.message : 'sandbox unavailable';
+        this.log(`Sandbox server tidak merespons (${detail}).`, 'stderr');
+        throw new Error(
+          `Sandbox server sedang tidak tersedia (${detail}). Buka ulang preview untuk memakai runtime browser, lalu ulangi perintahnya.`,
+        );
+      }
     }
     if (!this.instance) {
       throw new Error('Preview is not running. Ask the user to start the preview, then retry.');

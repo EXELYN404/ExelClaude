@@ -38,6 +38,12 @@ export interface ToolCallbacks {
     mode?: 'branch' | 'pr';
     branch?: string | null;
   }) => Promise<{ commitSha: string; branch: string; pullRequestUrl?: string }>;
+  /** Creates a fresh repository, pushes the initial commit and links it. */
+  createRepository?: (input: {
+    name: string;
+    description?: string;
+    private?: boolean;
+  }) => Promise<{ fullName: string; url: string }>;
 }
 
 function truncate(value: string, limit = 20_000): string {
@@ -260,6 +266,35 @@ export function createAgentTools(
 
         if (results.length === 0) return `No matches for "${query}".`;
         return `${results.length} match(es):\n${results.join('\n')}`;
+      }),
+    }),
+    create_repo: tool({
+      description:
+        'Create a brand-new GitHub repository for this project, commit the current files into it and link it. ' +
+        'Only call this after the user explicitly agreed to create a repository. Never claim a repo exists without calling it.',
+      inputSchema: zodSchema(
+        z.object({
+          name: z
+            .string()
+            .describe('Repository name: lowercase letters, digits, dots and dashes (no spaces)'),
+          description: z.string().optional().describe('Short repository description'),
+          private: z.boolean().optional().describe('Private repository (default true)'),
+        }),
+      ),
+      execute: wrap('create_repo', async ({ name, description, private: isPrivate }) => {
+        if (!callbacks.createRepository) {
+          return 'ERROR: GitHub is not connected. Ask the user to sign in with GitHub from the workspace header first.';
+        }
+        const slug = name.trim();
+        if (!/^[A-Za-z0-9._-]{1,100}$/.test(slug)) {
+          return 'ERROR: Invalid repository name. Use letters, digits, dots, dashes or underscores only.';
+        }
+        const result = await callbacks.createRepository({
+          name: slug,
+          description,
+          private: isPrivate ?? true,
+        });
+        return `Created repository ${result.fullName} with the initial commit. URL: ${result.url}`;
       }),
     }),
     github_push: tool({

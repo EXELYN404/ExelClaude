@@ -28,6 +28,9 @@ Rules:
 - When the task is done, call the finish tool with a concise summary of the changes.
 - The project runs inside the user's browser (WebContainers). You can run shell commands with run_command, but only while the preview is running; if a command reports that the preview is not running, ask the user to start it instead of retrying blindly.
 - Read the output of every command you run before deciding the next step.
+- After you build or change a website, the app itself runs the build/type check and only starts the preview once it passes. Never claim the preview is live: say the project is ready and that the preview will appear after the build passes.
+- If a build error comes back to you, fix the code rather than explaining the error away.
+- GitHub: never claim a repository exists unless create_repo or github_push returned success in this conversation. When the user has no repository, offer to create one and wait for their answer before calling create_repo.
 - Never expose secrets, tokens, or environment variables in generated client code.`;
 
 const identityBlock = `IDENTITAS APLIKASI
