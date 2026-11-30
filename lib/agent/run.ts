@@ -45,6 +45,7 @@ import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
   hasAnyGateway,
+  hydrateGatewayState,
   markGatewayBlocked,
   markGatewayModelUnavailable,
   recordGatewayFailure,
@@ -82,6 +83,9 @@ const CANCEL_POLL_INTERVAL_MS = 1_500;
 
 /** Deltas reach the SSE stream fast enough to read as live typing. */
 const STREAM_PUBLISH_INTERVAL_MS = Number(process.env.STREAM_PUBLISH_MS ?? 120);
+
+/** Internal marker only: never shown to the user, the chain rotates instead. */
+const NO_ANSWER_MESSAGE = 'Model returned no usable answer';
 
 /** Free OpenRouter accounts get ~50 requests per day; an agent turn uses several. */
 const QUOTA_EXHAUSTED_MESSAGE =
@@ -394,6 +398,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // turns entirely and keep it for chat, where prose is the point.
     const hasImages =
       (images?.length ?? 0) > 0 || (attachments ?? []).some((item) => item.kind === 'image');
+    // Inherit cooldowns/parking from other instances before ranking the chain,
+    // so a fresh instance does not re-probe a gateway that just ran dry.
+    if (wantsExelyn) await hydrateGatewayState();
     const gatewayChain = gatewayCandidates({
       toolsOnly: !isChatMode,
       profile: brainProfile,
@@ -716,13 +723,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         // model that actually answered made plain prompts ("halo") walk every
         // upstream and end in "sedang sibuk" 20s later.
         const didWork = text.trim().length > 0 || productiveToolCount > 0;
-        if (!didWork && attemptIndex < maxAttempts - 1) {
-          recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
-          lastError = new Error('Model took no action');
-          continue;
-        }
         if (!didWork) {
-          throw new Error(QUOTA_EXHAUSTED_MESSAGE);
+          // A reasoning-only reply (content: null) is a dead end, not an answer.
+          // Penalise the layer so it sinks, then let the chain try the next one.
+          recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
+          if (candidate.layer) recordGatewayFailure(candidate.layer);
+          lastError = new Error(NO_ANSWER_MESSAGE);
+          continue;
         }
 
         usagePromise = attempt.usage;

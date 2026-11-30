@@ -11,6 +11,7 @@ UI ── "EXELYN Auto-Free"
         ├── lib/llm/providers/*      one data file per upstream
         ├── lib/llm/gateways.ts      layers + health (cooldown, billing block, quota)
         ├── lib/llm/gateway-health.ts failure classes, Retry-After, quota headers
+        ├── lib/llm/gateway-state-store.ts  health shared across instances
         └── lib/agent/run.ts         the attempt loop (rotation, timeouts)
 ```
 
@@ -53,6 +54,7 @@ Variables, or `.env.local` for development). Never prefix them with
 | `GATEWAY_ORDER` | optional | comma list of provider keys, e.g. `groq,zai,llm-gateway`; unknown keys are ignored |
 | `GATEWAY_DISABLED` | optional | provider keys to leave out of the chain |
 | `GATEWAY_FIRST_TOKEN_MS` | optional | base first-token budget, default `6000` |
+| `GATEWAY_SLOW_MS` | optional | measured first-token time above which a layer steps aside, default `2500` |
 
 A layer joins the chain only when its key is non-empty and does not look like a
 placeholder (`[SENSITIVE]`, `changeme`, `your_…`, shorter than 8 chars). Adding
@@ -73,8 +75,9 @@ No change to `lib/agent/run.ts`, the routes or the UI is needed.
 ## Failover rules
 
 Order: `GATEWAY_ORDER` if it names at least one known provider, otherwise the
-task profile. Within that order the
-chain is sorted by health first, then first-token latency, then profile rank:
+task profile. Kilo leads every profile: its free router has no daily cap, so it
+is the one upstream that cannot run out mid-turn. Within that order the chain is
+sorted by health, then by measured slowness, then by profile rank:
 
 | Penalty | Meaning | How long |
 | --- | --- | --- |
@@ -83,6 +86,16 @@ chain is sorted by health first, then first-token latency, then profile rank:
 | 2 | rate limited / timed out / 5xx | `Retry-After`, else 20s (timeout 30s, 5xx 15s) |
 | 3 | needs operator action (billing, auth) | 10 minutes |
 
+- **Kilo leads, speed decides.** A layer whose measured first token exceeds
+  `GATEWAY_SLOW_MS` (or that just failed, which records a 60s penalty) drops
+  behind every healthy layer. Rank only decides among healthy layers, so Kilo
+  keeps leading until it proves slow — then Groq or Z.AI take over.
+- **Health is shared, not per instance.** `blocked_until`, `cooldown_until`,
+  live quota and the last first-token time are mirrored to the
+  `gateway_health` table (service role, RLS on, no policies). Each turn reads
+  it once (cached 20s, 400ms budget, best effort) so a cold instance inherits
+  a cooldown instead of re-probing a gateway that just ran dry. Without the
+  table the chain still works, in memory only.
 - **Attempts are capped** at `min(candidates, 8)`.
 - **Timeouts**: a layer that has not produced its first part within its budget
   is aborted and the next one is tried; a stream that goes silent mid-answer is
@@ -97,8 +110,13 @@ chain is sorted by health first, then first-token latency, then profile rank:
   `create_repository`) already ran in the attempt, a failure ends the turn with
   a message saying the changes were saved, instead of replaying the request on
   another provider.
-- **No fake answers.** If every provider fails the turn fails with a neutral
-  message. An empty or invented answer is never returned.
+- **No fake answers.** A reply with no visible text (for example a reasoning
+  model that spends the whole budget in `reasoning` and returns
+  `content: null`) is treated as a failure: the layer is penalised and the
+  chain rotates. If every provider fails, the turn ends with one neutral line.
+- **No limit talk.** Every upstream error collapses into
+  `EXELYN_BUSY_MESSAGE`. The user never sees a provider name, a status code, a
+  quota notice or advice to top up an account.
 - **Live quota vs. 429.** Only LLM Gateway returns real quota headers today, and
   only that layer is skipped pre-emptively when `remaining` hits 0. Z.AI,
   Groq, Kilo, Gemini and OpenRouter return no such headers here, so they are

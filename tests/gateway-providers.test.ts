@@ -100,7 +100,15 @@ describe('configurable order', () => {
 
     const onlyUnknown = await loadGateways({ GATEWAY_ORDER: 'nope' });
     const fallback = onlyUnknown.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
-    expect(fallback[0]?.layerKey).toBe('groq');
+    expect(fallback[0]?.layerKey).toBe('kilo');
+  });
+
+  it('leads with Kilo in every Auto-Free profile', async () => {
+    const { gatewayCandidates } = await loadGateways();
+    for (const profile of ['fast-chat', 'code-specialist', 'agent-architect'] as const) {
+      const keys = gatewayCandidates({ toolsOnly: true, profile }).map((entry) => entry.layerKey);
+      expect(keys[0]).toBe('kilo');
+    }
   });
 
   it('drops providers listed in GATEWAY_DISABLED', async () => {
@@ -108,6 +116,38 @@ describe('configurable order', () => {
     const keys = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
     expect(keys).not.toContain('zai');
     expect(keys).not.toContain('llm-gateway');
+  });
+});
+
+describe('silent failover', () => {
+  it('steps aside only when the leading layer measures slow', async () => {
+    const fast = await loadGateways();
+    const kilo = fast.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0];
+    expect(kilo.layerKey).toBe('kilo');
+    fast.recordGatewayLatency(kilo.layer, 800);
+    expect(
+      fast.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0].layerKey,
+    ).toBe('kilo');
+
+    const slow = await loadGateways();
+    const slowKilo = slow.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0];
+    slow.recordGatewayLatency(slowKilo.layer, 4_000);
+    const after = slow.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
+    expect(after[0].layerKey).not.toBe('kilo');
+    expect(after[after.length - 1].layerKey).toBe('kilo');
+  });
+
+  it('never leaks a quota or provider reason to the user', async () => {
+    const { neutralizeGatewayError, EXELYN_BUSY_MESSAGE } = await loadGateways();
+    const quota = Object.assign(new Error('429 rate limit: free-models-per-day exceeded'), {
+      statusCode: 429,
+    });
+    const auth = Object.assign(new Error('invalid api key'), { statusCode: 401 });
+    for (const error of [quota, auth, new Error('insufficient credit balance'), new Error('boom')]) {
+      const message = neutralizeGatewayError(error).message;
+      expect(message).toBe(EXELYN_BUSY_MESSAGE);
+      expect(message).not.toMatch(/kuota|quota|limit|kredit|credit|api key/i);
+    }
   });
 });
 

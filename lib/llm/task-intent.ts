@@ -22,10 +22,15 @@ export type BrainLayerKey =
  * changes, so a 429/503 on the preferred brain falls through to the next best
  * one in milliseconds. `GATEWAY_ORDER` overrides this at deploy time.
  */
+/**
+ * Kilo leads EXELYN Auto-Free: its free router has no daily cap, so it is the
+ * one upstream that never runs out. Everything else is a fallback — Groq and
+ * Z.AI are faster, so they take over as soon as Kilo measures slow.
+ */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['groq', 'gemini', 'github-models', 'zai', 'llm-gateway', 'openrouter', 'kilo'],
-  'code-specialist': ['groq', 'kilo', 'zai', 'gemini', 'llm-gateway', 'openrouter', 'github-models'],
-  'agent-architect': ['groq', 'kilo', 'zai', 'gemini', 'llm-gateway', 'openrouter', 'github-models'],
+  'fast-chat': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'code-specialist': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'agent-architect': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';

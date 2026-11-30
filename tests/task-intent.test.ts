@@ -46,10 +46,11 @@ describe('BRAIN_PRIORITY', () => {
       expect(new Set(order).size).toBe(brains.size);
       expect([...order].sort()).toEqual([...brains].sort());
     }
-    expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('groq');
-    // Groq leads the code and agent profiles: it is the only upstream that
-    // still serves a tool-capable free model on this account.
-    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('groq');
-    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('groq');
+    // Kilo leads every profile: its free router has no daily cap, so it is the
+    // one upstream that cannot run out mid-turn. Faster gateways take over as
+    // soon as Kilo measures slow.
+    expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('kilo');
+    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('kilo');
+    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('kilo');
   });
 });

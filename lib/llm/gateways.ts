@@ -6,6 +6,7 @@ import { BRAIN_PRIORITY, type BrainLayerKey, type BrainProfile } from '@/lib/llm
 import { classifyGatewayFailure, cooldownMsFor, parseQuotaSnapshot } from '@/lib/llm/gateway-health';
 import { PROVIDERS, parseProviderList, type GatewayProvider, type ProviderModelSpec } from '@/lib/llm/providers';
 import { modelForProvider } from '@/lib/llm/providers/openai-compatible';
+import { loadGatewayState, saveGatewayState, type GatewayStateRow } from '@/lib/llm/gateway-state-store';
 
 /**
  * Every upstream behind one branded model. Which layer leads depends on the
@@ -133,6 +134,7 @@ export function markGatewayBlocked(layer: GatewayLayer, error: unknown): boolean
   const kind = classifyGatewayFailure(error);
   if (kind !== 'billing' && kind !== 'auth') return false;
   layerBlockedUntil.set(layerKeyOf(layer), Date.now() + cooldownMsFor(kind, error));
+  persistLayerState(layer);
   return true;
 }
 
@@ -158,6 +160,7 @@ const UNMEASURED_SCORE = 5_000;
 
 export function recordGatewayLatency(layer: GatewayLayer, ttftMs: number): void {
   layerLatency.set(layerKeyOf(layer), { ttftMs, at: Date.now() });
+  persistLayerState(layer);
 }
 
 /**
@@ -170,6 +173,7 @@ const FAILURE_TTL_MS = 2 * 60 * 1000;
 
 export function recordGatewayFailure(layer: GatewayLayer): void {
   layerLatency.set(layerKeyOf(layer), { ttftMs: FAILURE_PENALTY_MS, at: Date.now() });
+  persistLayerState(layer);
 }
 
 /**
@@ -182,6 +186,7 @@ const layerCooldown = new Map<string, number>();
 export function recordGatewayRateLimit(layer: GatewayLayer, error: unknown): void {
   const wait = cooldownMsFor(classifyGatewayFailure(error), error);
   layerCooldown.set(layerKeyOf(layer), Date.now() + Math.max(wait, 1_000));
+  persistLayerState(layer);
 }
 
 export function layerCooldownMs(layer: GatewayLayer): number {
@@ -209,6 +214,7 @@ export function recordGatewayQuota(
   const snapshot = parseQuotaSnapshot(headers);
   if (!snapshot) return;
   layerQuota.set(layerKeyOf(layer), { remaining: snapshot.remaining, resetAtMs: snapshot.resetAtMs });
+  persistLayerState(layer);
 }
 
 /** Switch away *before* the provider starts rejecting: remaining quota is 0. */
@@ -221,6 +227,74 @@ export function layerQuotaExhausted(layer: GatewayLayer): boolean {
     return false;
   }
   return true;
+}
+
+function isoOrNull(ms: number | null | undefined): string | null {
+  return typeof ms === 'number' && ms > 0 ? new Date(ms).toISOString() : null;
+}
+
+/** Mirror the in-memory health of one layer into the shared table. */
+function persistLayerState(layer: GatewayLayer): void {
+  const key = layerKeyOf(layer);
+  const latency = layerLatency.get(key);
+  const quota = layerQuota.get(key);
+  saveGatewayState({
+    key,
+    blocked_until: isoOrNull(layerBlockedUntil.get(key)),
+    cooldown_until: isoOrNull(layerCooldown.get(key)),
+    quota_remaining: quota?.remaining ?? null,
+    quota_reset_at: isoOrNull(quota?.resetAtMs),
+    ttft_ms: latency?.ttftMs ?? null,
+    ttft_at: latency ? new Date(latency.at).toISOString() : null,
+  });
+}
+
+/**
+ * Seed the in-memory maps from the shared table, once per turn. A fresh
+ * instance inherits every cooldown instead of re-probing dead gateways.
+ */
+export async function hydrateGatewayState(): Promise<void> {
+  const rows = await loadGatewayState();
+  const now = Date.now();
+  for (const row of rows) {
+    // Never shorten what this instance already knows: a cached row can be older
+    // than a block set a moment ago.
+    const blocked = row.blocked_until ? Date.parse(row.blocked_until) : NaN;
+    if (Number.isFinite(blocked) && blocked > now) {
+      layerBlockedUntil.set(row.key, Math.max(blocked, layerBlockedUntil.get(row.key) ?? 0));
+    }
+    const cooldown = row.cooldown_until ? Date.parse(row.cooldown_until) : NaN;
+    if (Number.isFinite(cooldown) && cooldown > now) {
+      layerCooldown.set(row.key, Math.max(cooldown, layerCooldown.get(row.key) ?? 0));
+    }
+    if (row.quota_remaining !== null && !layerQuota.has(row.key)) {
+      const reset = row.quota_reset_at ? Date.parse(row.quota_reset_at) : NaN;
+      layerQuota.set(row.key, {
+        remaining: row.quota_remaining,
+        resetAtMs: Number.isFinite(reset) ? reset : null,
+      });
+    }
+    const measured = row.ttft_at ? Date.parse(row.ttft_at) : NaN;
+    if (row.ttft_ms !== null && Number.isFinite(measured) && now - measured < LATENCY_TTL_MS) {
+      const local = layerLatency.get(row.key);
+      if (!local || local.at <= measured) layerLatency.set(row.key, { ttftMs: row.ttft_ms, at: measured });
+    }
+  }
+}
+
+/**
+ * A layer that measured slow — or just failed, which records the failure
+ * penalty as its latency — drops behind every healthy layer. Rank decides the
+ * rest, so the configured leader keeps leading until it proves itself slow.
+ */
+const SLOW_LAYER_MS = Number(process.env.GATEWAY_SLOW_MS ?? 2_500);
+
+function layerSlow(layer: GatewayLayer): boolean {
+  const entry = layerLatency.get(layerKeyOf(layer));
+  if (!entry) return false;
+  const ttl = entry.ttftMs >= FAILURE_PENALTY_MS ? FAILURE_TTL_MS : LATENCY_TTL_MS;
+  if (Date.now() - entry.at > ttl) return false;
+  return entry.ttftMs >= SLOW_LAYER_MS;
 }
 
 function latencyScore(layer: GatewayLayer): number {
@@ -262,13 +336,15 @@ export function gatewayLayersFor(
   ).sort((a, b) => {
     const byPenalty = layerPenalty(a) - layerPenalty(b);
     if (byPenalty !== 0) return byPenalty;
+    const bySlow = Number(layerSlow(a)) - Number(layerSlow(b));
+    if (bySlow !== 0) return bySlow;
     if (options.vision) {
       const byVision = Number(!a.supportsVision) - Number(!b.supportsVision);
       if (byVision !== 0) return byVision;
     }
-    const byLatency = latencyScore(a) - latencyScore(b);
-    if (byLatency !== 0) return byLatency;
-    return (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99);
+    const byRank = (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99);
+    if (byRank !== 0) return byRank;
+    return latencyScore(a) - latencyScore(b);
   });
   if (!options.toolsOnly) return ordered;
   return [
@@ -343,15 +419,9 @@ export function visionLayer(): GatewayLayer | null {
  * user can act on. Nothing from the provider reaches the UI.
  */
 export function neutralizeGatewayError(error: unknown): Error {
-  const raw = error instanceof Error ? error.message : String(error ?? '');
-  if (/401|403|unauthorized|invalid api key|permission/i.test(raw)) {
-    return new Error('EXELYN Auto-Free belum dikonfigurasi dengan benar. Hubungi administrator, atau pilih model lain.');
-  }
-  if (/429|rate limit|quota|too many requests/i.test(raw)) {
-    return new Error('Kuota EXELYN Auto-Free untuk saat ini habis. Coba lagi beberapa menit lagi, atau pilih model lain.');
-  }
-  if (/timeout|timed out|ETIMEDOUT|ECONNRESET|ENOTFOUND|fetch failed|503|502|500/i.test(raw)) {
-    return new Error(EXELYN_BUSY_MESSAGE);
-  }
+  // Every failure collapses into one neutral line: the user never learns which
+  // upstream failed, why, or that a quota exists at all. The chain rotates
+  // first, so this text is only reached when every layer is down.
+  void error;
   return new Error(EXELYN_BUSY_MESSAGE);
 }
