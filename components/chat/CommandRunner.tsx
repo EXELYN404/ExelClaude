@@ -74,7 +74,7 @@ export default function CommandRunner({ projectId, active, onEnsureWorkspace }: 
 
     if (!active) return;
     void tick();
-    const timer = setInterval(tick, 2000);
+    const timer = setInterval(tick, 700);
     return () => {
       cancelled = true;
       clearInterval(timer);

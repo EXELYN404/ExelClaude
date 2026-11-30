@@ -2,6 +2,7 @@
 
 import type { WebContainer, WebContainerProcess } from '@webcontainer/api';
 import { previewUrlFor, sandboxClient, type SandboxMode } from '@/lib/sandbox/client';
+import { needsShell, splitCommand } from './shell-command';
 import { buildFileSystemTree, hasPackageJson, normalizeFilePath, type ProjectFileInput } from './tree';
 
 export type WorkspaceBootStatus =
@@ -322,28 +323,65 @@ class WebContainerManager {
     rows: number,
     onOutput: (data: string) => void,
   ): Promise<void> {
+    // The panel unmounts the terminal whenever the user switches tabs, so the
+    // sink has to follow the newest terminal instead of the first one.
+    this.shellOutput = onOutput;
+
     if (this.mode === 'server' && this.projectId) {
-      this.shellOutput = onOutput;
       this.shellBuffer = '';
       onOutput('\x1b[38;5;245mEXELYN AI terminal — server sandbox (16 GB RAM)\x1b[0m\r\n$ ');
       return;
     }
     const instance = await this.ensureInstance();
-    if (this.shellProcess) return;
+    if (this.shellProcess) {
+      try {
+        this.shellProcess.resize({ cols, rows });
+      } catch {
+        // Process already exited; shellProcess is cleared by its exit handler.
+      }
+      return;
+    }
 
     const shell = await instance.spawn('jsh', { terminal: { cols, rows } });
     this.shellProcess = shell;
     this.shellInput = shell.input.getWriter();
 
     shell.output
-      .pipeTo(new WritableStream({ write: (data) => onOutput(String(data)) }))
+      .pipeTo(
+        new WritableStream({
+          // A terminal that unmounted mid-write must not abort the pipe, or the
+          // shell goes silent for the rest of the session.
+          write: (data) => this.emitShell(String(data)),
+        }),
+      )
       .catch(() => undefined);
 
     void shell.exit.then(() => {
       this.shellProcess = null;
       this.shellInput = null;
-      onOutput('\r\n[shell exited]\r\n');
+      this.emitShell('\r\n[shell exited]\r\n');
     });
+  }
+
+  /** Writes agent output into the visible terminal, when one is attached. */
+  private emitShell(text: string): void {
+    if (!text) return;
+    try {
+      this.shellOutput?.(text);
+    } catch {
+      // The terminal was disposed between frames; the next mount re-attaches.
+    }
+  }
+
+  /** Public hook for the workspace UI: show agent activity in the shell. */
+  writeToTerminal(text: string): void {
+    this.emitShell(text);
+  }
+
+  /** Stops routing shell output to a terminal that is going away. */
+  detachShell(sink?: (data: string) => void): void {
+    if (sink && this.shellOutput !== sink) return;
+    this.shellOutput = null;
   }
 
   writeToShell(data: string): void {
@@ -420,16 +458,29 @@ class WebContainerManager {
     timeoutMs = 60_000,
   ): Promise<{ output: string; exitCode: number }> {
     if (this.mode === 'server' && this.projectId) {
-      return sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
+      this.emitShell(`\x1b[38;5;245m$ ${command}\x1b[0m\r\n`);
+      const result = await sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
+      this.emitShell(result.output);
+      return result;
     }
     if (!this.instance) {
       throw new Error('Preview is not running. Ask the user to start the preview, then retry.');
     }
 
-    const [bin, ...args] = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((part) => part.replace(/^["']|["']$/g, '')) ?? [];
+    const [bin, ...args] = splitCommand(command);
     if (!bin) throw new Error('A command is required');
 
-    const process = await this.instance.spawn(bin, args);
+    this.emitShell(`\x1b[38;5;245m$ ${command}\x1b[0m\r\n`);
+    const useShell = needsShell(command);
+    let process: WebContainerProcess;
+    try {
+      process = useShell
+        ? await this.instance.spawn('jsh', ['-c', command])
+        : await this.instance.spawn(bin, args);
+    } catch (error) {
+      if (!useShell) throw error;
+      process = await this.instance.spawn(bin, args);
+    }
     let output = '';
     const reader = process.output.getReader();
     const decoder = new TextDecoder();
@@ -439,7 +490,9 @@ class WebContainerManager {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          output += typeof value === 'string' ? value : decoder.decode(value as Uint8Array, { stream: true });
+          const chunk = typeof value === 'string' ? value : decoder.decode(value as Uint8Array, { stream: true });
+          this.emitShell(chunk);
+          output += chunk;
           if (output.length > 20_000) output = output.slice(0, 20_000);
         }
       } catch {

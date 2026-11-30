@@ -17,6 +17,7 @@ import UsagePanel from '@/components/usage/UsagePanel';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
 import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
 import CommandRunner from '@/components/chat/CommandRunner';
+import { webcontainerManager } from '@/lib/webcontainer/manager';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
@@ -302,6 +303,14 @@ export default function ChatPage() {
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
+
+  // Mirror the agent's live activity into the terminal so the shell tab is not
+  // silent while a turn runs. With no terminal attached this writes nothing.
+  useEffect(() => {
+    const message = agentActivity?.message?.trim();
+    if (agentActivity?.state !== 'running' || !message) return;
+    webcontainerManager.writeToTerminal(`\x1b[2m» ${message}\x1b[0m\r\n`);
+  }, [agentActivity]);
   // True when this page was opened from the home composer; used to play the
   // "chat area slides down" entrance once, not on every visit.
   const arrivedWithPromptRef = useRef<boolean>(false);

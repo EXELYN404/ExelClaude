@@ -46,6 +46,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
 
     let disposed = false;
     let observer: ResizeObserver | null = null;
+    let write: ((data: string) => void) | null = null;
 
     void (async () => {
       const [{ Terminal }, { FitAddon }] = await Promise.all([
@@ -73,7 +74,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
 
       // Follow new output only while the user is already at the bottom, so a
       // manual scroll up (reading earlier output) is not yanked away.
-      const write = (data: string) => {
+      write = (data: string) => {
         const buffer = term.buffer.active;
         const atBottom = buffer.baseY - buffer.viewportY <= 2;
         term.write(data, () => {
@@ -81,17 +82,19 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
         });
       };
 
-      term.write(
-        webcontainerManager.runtimeMode === 'server'
-          ? '\x1b[38;5;245mEXELYN AI terminal — server sandbox (16 GB RAM)\x1b[0m\r\n'
-          : '\x1b[38;5;245mEXELYN AI terminal — running inside your browser\x1b[0m\r\n',
-      );
+      // The server shell prints its own banner in attachShell.
+      if (webcontainerManager.runtimeMode !== 'server') {
+        term.write('\x1b[38;5;245mEXELYN AI terminal — running inside your browser\x1b[0m\r\n');
+        if (!webcontainerManager.hasInstance()) {
+          term.write('\x1b[38;5;245mStarting the workspace — the first boot takes a few seconds…\x1b[0m\r\n');
+        }
+      }
 
       term.onData((data) => webcontainerManager.writeToShell(data));
 
       try {
         await webcontainerManager.attachShell(term.cols, term.rows, (data) => {
-          if (!disposed) write(data);
+          if (!disposed) write?.(data);
         });
         attachedRef.current = true;
       } catch (error) {
@@ -115,6 +118,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
     return () => {
       disposed = true;
       observer?.disconnect();
+      webcontainerManager.detachShell(write ?? undefined);
       termRef.current?.dispose();
       termRef.current = null;
       attachedRef.current = false;
