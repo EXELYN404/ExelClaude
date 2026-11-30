@@ -49,7 +49,7 @@ done
 if [[ -n "${HF_SANDBOX_SECRET:-}" ]]; then
   echo "→ /api/health"
   curl -s -H "Authorization: Bearer $HF_SANDBOX_SECRET" \
-    "https://${SPACE%%/*}-${SPACE##*/}.hf.space/api/health" || true
+    "${HF_SANDBOX_URL:-https://${SPACE%%/*}-${SPACE##*/}.hf.space}/api/health" || true
   echo
 else
   echo "→ set HF_SANDBOX_SECRET to print /api/health after the rebuild"
