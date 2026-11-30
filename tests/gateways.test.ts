@@ -31,8 +31,18 @@ describe('gateway candidates', () => {
 
   it('puts a vision-capable model first when the turn carries images', async () => {
     const { gatewayCandidates } = await loadGateways();
+    vi.stubEnv('GEMINI_API_KEY', 'gemini-test');
     const candidates = gatewayCandidates({ toolsOnly: true, vision: true });
     expect(candidates[0].supportsVision).toBe(true);
+    expect(candidates[0].layerKey).toBe('gemini');
+  });
+
+  it('treats a placeholder credential as unconfigured', async () => {
+    const { gatewayCandidates } = await loadGateways();
+    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', '[SENSITIVE]');
+    vi.stubEnv('CLOUDFLARE_API_TOKEN', '[SENSITIVE]');
+    const layers = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
+    expect(layers).not.toContain('cloudflare');
   });
 
   it('sinks a layer that is serving its 429 window', async () => {

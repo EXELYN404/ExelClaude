@@ -138,18 +138,31 @@ function openAiCompatible(
 
 const env = (name: string) => process.env[name]?.trim() ?? '';
 
+/** A placeholder or truncated value must count as "not configured". */
+function hasSecret(name: string): boolean {
+  const value = env(name);
+  if (value.length < 8) return false;
+  if (/^\[.*\]$/.test(value)) return false;
+  if (/^(changeme|placeholder|your[_-]|xxx+$)/i.test(value)) return false;
+  return true;
+}
+
 export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
-    key: 'groq',
+    // Gemini is the vision path: the free tier reads images and calls tools.
+    key: 'gemini',
     supportsTools: true,
     supportsVision: true,
-    modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    modelId: env('GEMINI_MODEL') || 'gemini-2.0-flash',
+    firstTokenMs: FIRST_TOKEN_MS + 2_000,
+    isConfigured: () =>
+      hasSecret('GEMINI_API_KEY') ||
+      hasSecret('GOOGLE_GENERATIVE_AI_API_KEY') ||
+      hasSecret('GOOGLE_API_KEY'),
     create: openAiCompatible(
-      'https://api.groq.com/openai/v1',
-      env('GROQ_API_KEY'),
-      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'https://generativelanguage.googleapis.com/v1beta/openai',
+      env('GEMINI_API_KEY') || env('GOOGLE_GENERATIVE_AI_API_KEY') || env('GOOGLE_API_KEY'),
+      env('GEMINI_MODEL') || 'gemini-2.0-flash',
     ),
   },
   {
@@ -157,7 +170,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsTools: true,
     modelId: env('GROQ_MODEL') || 'openai/gpt-oss-120b',
     firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    isConfigured: () => hasSecret('GROQ_API_KEY'),
     create: openAiCompatible(
       'https://api.groq.com/openai/v1',
       env('GROQ_API_KEY'),
@@ -165,28 +178,12 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     ),
   },
   {
-    key: 'groq',
-    supportsTools: true,
-    modelId: 'llama-3.3-70b-versatile',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
-    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'llama-3.3-70b-versatile'),
-  },
-  {
-    key: 'groq',
-    supportsTools: true,
-    modelId: 'qwen/qwen3-32b',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
-    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'qwen/qwen3-32b'),
-  },
-  {
     // Same key, second model: the 20B answers while the 120B is rate limited.
     key: 'groq',
     supportsTools: true,
     modelId: 'openai/gpt-oss-20b',
     firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    isConfigured: () => hasSecret('GROQ_API_KEY'),
     create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-20b'),
   },
   {
@@ -194,7 +191,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsTools: true,
     modelId: 'kilo-auto/free',
     firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => Boolean(env('KILO_API_KEY')),
+    isConfigured: () => hasSecret('KILO_API_KEY'),
     create: openAiCompatible('https://api.kilo.ai/api/openrouter', env('KILO_API_KEY'), 'kilo-auto/free'),
   },
   {
@@ -203,7 +200,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsVision: true,
     modelId: '@cf/meta/llama-3.2-11b-vision-instruct',
     firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => Boolean(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
+    isConfigured: () => hasSecret('CLOUDFLARE_ACCOUNT_ID') && hasSecret('CLOUDFLARE_API_TOKEN'),
     create: openAiCompatible(
       `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
       env('CLOUDFLARE_API_TOKEN'),
@@ -215,7 +212,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsTools: false,
     modelId: '@cf/qwen/qwen2.5-coder-32b-instruct',
     firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => Boolean(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
+    isConfigured: () => hasSecret('CLOUDFLARE_ACCOUNT_ID') && hasSecret('CLOUDFLARE_API_TOKEN'),
     create: openAiCompatible(
       `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
       env('CLOUDFLARE_API_TOKEN'),
@@ -227,7 +224,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsTools: true,
     modelId: 'codestral-latest',
     firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('MISTRAL_API_KEY')),
+    isConfigured: () => hasSecret('MISTRAL_API_KEY'),
     create: openAiCompatible('https://api.mistral.ai/v1', env('MISTRAL_API_KEY'), 'codestral-latest'),
   },
   {
@@ -236,7 +233,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsVision: true,
     modelId: 'openai/gpt-4o-mini',
     firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GITHUB_TOKEN')),
+    isConfigured: () => hasSecret('GITHUB_TOKEN'),
     create: openAiCompatible('https://models.github.ai/inference', env('GITHUB_TOKEN'), 'openai/gpt-4o-mini'),
   },
   {
@@ -244,7 +241,7 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     supportsTools: true,
     modelId: 'openrouter/free',
     firstTokenMs: FIRST_TOKEN_MS + 1_000,
-    isConfigured: () => Boolean(env('OPENROUTER_API_KEY')),
+    isConfigured: () => hasSecret('OPENROUTER_API_KEY'),
     create: openAiCompatible('https://openrouter.ai/api/v1', env('OPENROUTER_API_KEY'), 'openrouter/free', {
       'HTTP-Referer': env('NEXT_PUBLIC_APP_URL') || 'https://exelyn.ai',
       'X-Title': 'EXELYN AI',

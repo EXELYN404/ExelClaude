@@ -38,11 +38,13 @@ describe('detectTaskIntent', () => {
 });
 
 describe('BRAIN_PRIORITY', () => {
-  it('keeps all six brains in every profile, only reordering them', () => {
+  it('keeps every brain in every profile, only reordering them', () => {
     const profiles = Object.values(BRAIN_PRIORITY);
+    const brains = new Set(profiles[0]);
     for (const order of profiles) {
-      expect(order).toHaveLength(6);
-      expect(new Set(order).size).toBe(6);
+      expect(order).toHaveLength(brains.size);
+      expect(new Set(order).size).toBe(brains.size);
+      expect([...order].sort()).toEqual([...brains].sort());
     }
     expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('groq');
     // Groq leads the code and agent profiles: it is the only upstream that

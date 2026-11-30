@@ -409,6 +409,16 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       throw new Error('No OpenRouter models are available right now. Please try again shortly.');
     }
 
+    // Free text models reject image parts outright, so without a vision-capable
+    // upstream every attempt would fail with the same 400. Say what to fix.
+    if (hasImages && !candidates.some((candidate) => candidate.supportsVision)) {
+      throw new Error(
+        'EXELYN Auto-Free belum punya model yang bisa membaca gambar. ' +
+          'Tambahkan GEMINI_API_KEY (gratis di aistudio.google.com) pada Environment, ' +
+          'atau pilih model lain yang mendukung gambar.',
+      );
+    }
+
     let finishSummary: string | null = null;
     let text = '';
     let resolvedModelId = candidates[0].id;
