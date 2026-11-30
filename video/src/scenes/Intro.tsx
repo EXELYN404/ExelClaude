@@ -49,7 +49,6 @@ export const Intro: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const logoIn = spring({ frame: frame - 10, fps, config: { damping: 14, mass: 0.7, stiffness: 90 } });
-  const wordIn = spring({ frame: frame - 45, fps, config: { damping: 18, stiffness: 80 } });
   const hookIn = spring({ frame: frame - 90, fps, config: { damping: 20, stiffness: 70 } });
   const exit = spring({ frame: frame - 292, fps, config: { damping: 200 }, durationInFrames: 120 });
 
@@ -72,7 +71,7 @@ export const Intro: React.FC = () => {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: 610,
+          top: 730,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -82,17 +81,12 @@ export const Intro: React.FC = () => {
       >
         <div
           style={{
-            width: 168,
-            height: 168,
-            transform: `scale(${0.55 + logoIn * 0.45}) rotate(${(1 - logoIn) * -12}deg)`,
+            transform: `scale(${0.55 + logoIn * 0.45}) rotate(${(1 - logoIn) * -8}deg)`,
             opacity: logoIn,
             filter: 'drop-shadow(0 24px 60px rgba(139,92,246,0.45))',
           }}
         >
-          <Img src={staticFile('exelyn-icon.svg')} style={{ width: '100%', height: '100%' }} />
-        </div>
-        <div style={{ marginTop: 18, transform: `translateY(${(1 - wordIn) * 26}px)`, opacity: wordIn }}>
-          <Img src={staticFile('exelyn-logo.svg')} style={{ width: 430, height: 'auto' }} />
+          <Img src={staticFile('exelyn-logo.svg')} style={{ width: 600, height: 'auto', marginLeft: 128 }} />
         </div>
         <div
           style={{
@@ -155,7 +149,7 @@ export const Outro: React.FC = () => {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: 700,
+          top: 820,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -163,17 +157,12 @@ export const Outro: React.FC = () => {
       >
         <div
           style={{
-            width: 150,
-            height: 150,
             transform: `scale(${0.6 + logoIn * 0.4})`,
             opacity: logoIn,
             filter: 'drop-shadow(0 20px 50px rgba(139,92,246,0.5))',
           }}
         >
-          <Img src={staticFile('exelyn-icon.svg')} style={{ width: '100%', height: '100%' }} />
-        </div>
-        <div style={{ marginTop: 16, opacity: textIn, transform: `translateY(${(1 - textIn) * 24}px)` }}>
-          <Img src={staticFile('exelyn-logo.svg')} style={{ width: 420, height: 'auto' }} />
+          <Img src={staticFile('exelyn-logo.svg')} style={{ width: 560, height: 'auto', marginLeft: 120 }} />
         </div>
         <div
           style={{
