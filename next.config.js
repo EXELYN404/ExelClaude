@@ -15,7 +15,7 @@ const nextConfig = {
     optimizeCss: false,
     scrollRestoration: true,
   },
-  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client'],
+  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client', 'esbuild'],
   /**
    * WebContainers need SharedArrayBuffer, which browsers only expose to
    * cross-origin isolated documents. Scoped to the workspace routes so the

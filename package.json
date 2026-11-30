@@ -44,6 +44,7 @@
     "@xterm/xterm": "^6.0.0",
     "ai": "^7.0.184",
     "dotenv": "^16.4.5",
+    "esbuild": "^0.21.5",
     "framer-motion": "^11.11.17",
     "highlight.js": "^11.10.0",
     "lucide-react": "^0.460.0",

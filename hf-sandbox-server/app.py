@@ -34,6 +34,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -398,13 +399,22 @@ def syntax_check(path: Path, workspace_root: Path) -> str:
     if path.suffix.lower() not in CHECKABLE_SUFFIXES:
         return ""
 
+    suffix = path.suffix.lower()
     esbuild = workspace_root / "node_modules" / ".bin" / "esbuild"
     commands: list[list[str]] = []
     if esbuild.exists():
-        loader = "tsx" if path.suffix.lower() in {".ts", ".tsx"} else "jsx" if path.suffix.lower() == ".jsx" else "js"
+        loader = "tsx" if suffix in {".ts", ".tsx"} else "jsx" if suffix == ".jsx" else "js"
         commands.append([str(esbuild), str(path), f"--loader={loader}", "--log-level=error", "--outfile=/dev/null"])
-    if path.suffix.lower() in {".js", ".mjs", ".cjs"}:
+    if suffix == ".cjs":
         commands.append(["node", "--check", str(path)])
+    elif suffix in {".js", ".mjs"}:
+        # Node 20 exits 0 on ESM syntax inside a .js file, so check a .mjs copy.
+        try:
+            scratch = Path(tempfile.mkdtemp(prefix="exelyn-check-")) / "check.mjs"
+            scratch.write_text(path.read_text("utf-8", "replace"), "utf-8")
+            commands.append(["node", "--check", str(scratch)])
+        except OSError:
+            pass
     tsc = workspace_root / "node_modules" / ".bin" / "tsc"
     if tsc.exists() and (workspace_root / "tsconfig.json").exists():
         commands.append([str(tsc), "--noEmit", "--pretty", "false", "--skipLibCheck"])

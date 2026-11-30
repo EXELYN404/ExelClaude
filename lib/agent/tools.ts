@@ -7,6 +7,7 @@ import { normalizeWorkspacePath } from '@/lib/workspace/memory';
 import { describeApproval } from '@/lib/chat/approvals';
 import { closestSnippet, findEditMatch, reindentReplacement } from './edit-match';
 import { PROJECT_MEMORY_FILE } from './context';
+import { syntaxCheck } from './syntax-check';
 import { isRiskyCommand } from '@/lib/chat/commands';
 
 const MAX_FILE_BYTES = 400_000;
@@ -109,7 +110,9 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
         const normalized = normalizeWorkspacePath(path);
         if (!normalized) throw new Error('A file path is required');
         await workspace.write(normalized, content);
-        return `Wrote ${normalized} (${Buffer.byteLength(content, 'utf8')} bytes)`;
+        const check = await syntaxCheck(normalized, content);
+        const summary = `Wrote ${normalized} (${Buffer.byteLength(content, 'utf8')} bytes)`;
+        return check ? `${summary}\n${check}` : summary;
       }),
     }),
     delete_file: tool({
@@ -188,7 +191,9 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
         const updated = `${content.slice(0, match.start)}${replacement}${content.slice(match.end)}`;
         await workspace.write(normalized, updated);
         const how = match.kind === 'exact' ? 'exact match' : 'fuzzy whitespace match';
-        return `Edited ${normalized} (${match.matched.split('\n').length} line(s) replaced, ${how})`;
+        const check = await syntaxCheck(normalized, updated);
+        const summary = `Edited ${normalized} (${match.matched.split('\n').length} line(s) replaced, ${how})`;
+        return check ? `${summary}\n${check}` : summary;
       }),
     }),
     search_files: tool({
