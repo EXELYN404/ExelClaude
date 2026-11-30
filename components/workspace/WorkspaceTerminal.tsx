@@ -70,7 +70,11 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
       fit.fit();
 
       termRef.current = term;
-      term.write('\x1b[38;5;245mEXELYN AI terminal — running inside your browser\x1b[0m\r\n');
+      term.write(
+        webcontainerManager.runtimeMode === 'server'
+          ? '\x1b[38;5;245mEXELYN AI terminal — server sandbox (16 GB RAM)\x1b[0m\r\n'
+          : '\x1b[38;5;245mEXELYN AI terminal — running inside your browser\x1b[0m\r\n',
+      );
 
       term.onData((data) => webcontainerManager.writeToShell(data));
 

@@ -1,6 +1,7 @@
 'use client';
 
 import type { WebContainer, WebContainerProcess } from '@webcontainer/api';
+import { previewUrlFor, sandboxClient, type SandboxMode } from '@/lib/sandbox/client';
 import { buildFileSystemTree, hasPackageJson, normalizeFilePath, type ProjectFileInput } from './tree';
 
 export type WorkspaceBootStatus =
@@ -56,6 +57,10 @@ class WebContainerManager {
   private logListeners = new Set<Listener<WorkspaceLogLine>>();
   private progressListeners = new Set<Listener<BootProgress>>();
   private urlListeners = new Set<Listener<string>>();
+  private projectId: string | null = null;
+  private mode: SandboxMode = null;
+  private shellBuffer = '';
+  private shellOutput: ((data: string) => void) | null = null;
 
   get supported(): boolean {
     if (typeof window === 'undefined') return false;
@@ -66,8 +71,17 @@ class WebContainerManager {
     return this.serverUrl;
   }
 
+  /** 'server' = Hugging Face sandbox, 'browser' = WebContainer fallback. */
+  get runtimeMode(): SandboxMode {
+    return this.mode;
+  }
+
+  setProjectId(projectId: string): void {
+    this.projectId = projectId;
+  }
+
   get isRunning(): boolean {
-    return this.instance !== null && this.serverUrl !== null;
+    return (this.instance !== null || this.mode === 'server') && this.serverUrl !== null;
   }
 
   onLog(listener: Listener<WorkspaceLogLine>): () => void {
@@ -147,6 +161,53 @@ class WebContainerManager {
   }
 
   private async runStart(files: ProjectFileInput[]): Promise<string> {
+    const serverUrl = await this.startServerSandbox(files);
+    if (serverUrl) return serverUrl;
+    return this.runBrowserStart(files);
+  }
+
+  /**
+   * Boots the workspace on the Hugging Face sandbox (16 GB RAM). Returns null
+   * whenever the server is cold, unreachable or fails, so the caller can fall
+   * back to the in-browser runtime without the user noticing.
+   */
+  private async startServerSandbox(files: ProjectFileInput[]): Promise<string | null> {
+    if (!this.projectId) return null;
+
+    this.progress('booting', 'Menghubungkan ke sandbox server (16 GB RAM)…');
+    if (!(await sandboxClient.available())) {
+      this.log('Sandbox server tidak merespons — memakai WebContainer di browser.', 'system');
+      return null;
+    }
+
+    try {
+      this.progress('mounting', `Menyalin ${files.length} file ke workspace server…`);
+      await sandboxClient.syncFiles(this.projectId, files, (done, total) => {
+        if (done % 10 === 0 || done === total) {
+          this.progress('mounting', `Menyalin file ${done}/${total}…`);
+        }
+      });
+
+      this.progress('installing', 'Menyiapkan dependensi & dev server di server…');
+      const url = await sandboxClient.waitForPreview(this.projectId, 240_000);
+
+      this.mode = 'server';
+      this.serverUrl = url;
+      this.log('Workspace berjalan di sandbox server 16 GB RAM; browser tetap ringan.', 'system');
+      for (const listener of this.urlListeners) listener(url);
+      this.progress('ready');
+      return url;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'sandbox server unavailable';
+      this.log(`Sandbox server gagal (${message}). Beralih ke WebContainer.`, 'stderr');
+      sandboxClient.resetHealth();
+      void sandboxClient.stopPreview(this.projectId).catch(() => undefined);
+      return null;
+    }
+  }
+
+  private async runBrowserStart(files: ProjectFileInput[]): Promise<string> {
+    this.mode = 'browser';
     if (!this.supported) {
       throw new Error(
         'This browser cannot run WebContainers. Enable cross-origin isolation (SharedArrayBuffer) or use a Chromium-based browser.',
@@ -222,8 +283,19 @@ class WebContainerManager {
     });
   }
 
-  /** Writes agent-produced files into the live container without remounting. */
+  /** Writes agent-produced files into the live workspace without remounting. */
   async syncFiles(files: ProjectFileInput[]): Promise<void> {
+    if (this.mode === 'server' && this.projectId) {
+      try {
+        await sandboxClient.syncFiles(this.projectId, files);
+      } catch (error) {
+        this.log(
+          `Gagal menyinkronkan file ke server: ${error instanceof Error ? error.message : 'unknown error'}`,
+          'stderr',
+        );
+      }
+      return;
+    }
     if (!this.instance) return;
     for (const file of files) {
       const path = normalizeFilePath(file.path);
@@ -237,6 +309,10 @@ class WebContainerManager {
   }
 
   async writeFile(path: string, content: string): Promise<void> {
+    if (this.mode === 'server' && this.projectId) {
+      await sandboxClient.writeFile(this.projectId, normalizeFilePath(path), content);
+      return;
+    }
     if (!this.instance) return;
     await this.instance.fs.writeFile(normalizeFilePath(path), content);
   }
@@ -246,6 +322,12 @@ class WebContainerManager {
     rows: number,
     onOutput: (data: string) => void,
   ): Promise<void> {
+    if (this.mode === 'server' && this.projectId) {
+      this.shellOutput = onOutput;
+      this.shellBuffer = '';
+      onOutput('\x1b[38;5;245mEXELYN AI terminal — server sandbox (16 GB RAM)\x1b[0m\r\n$ ');
+      return;
+    }
     const instance = await this.ensureInstance();
     if (this.shellProcess) return;
 
@@ -265,16 +347,62 @@ class WebContainerManager {
   }
 
   writeToShell(data: string): void {
+    if (this.mode === 'server') {
+      this.handleServerShellInput(data);
+      return;
+    }
     void this.shellInput?.write(data).catch(() => undefined);
+  }
+
+  /** Line-buffered shell emulation on top of the sandbox exec endpoint. */
+  private handleServerShellInput(data: string): void {
+    const out = this.shellOutput;
+    if (!out) return;
+    for (const char of data) {
+      if (char === '\r' || char === '\n') {
+        out('\r\n');
+        const command = this.shellBuffer.trim();
+        this.shellBuffer = '';
+        if (!command) {
+          out('$ ');
+          continue;
+        }
+        void this.execInServerShell(command);
+      } else if (char === '\x7f') {
+        if (this.shellBuffer.length > 0) {
+          this.shellBuffer = this.shellBuffer.slice(0, -1);
+          out('\b \b');
+        }
+      } else if (char === '\x03') {
+        this.shellBuffer = '';
+        out('^C\r\n$ ');
+      } else if (char >= ' ') {
+        this.shellBuffer += char;
+        out(char);
+      }
+    }
+  }
+
+  private async execInServerShell(command: string): Promise<void> {
+    const out = this.shellOutput;
+    if (!out || !this.projectId) return;
+    try {
+      const result = await sandboxClient.runCommand(this.projectId, command);
+      if (result.output) out(result.output.replace(/\r?\n/g, '\r\n'));
+      if (result.exitCode !== 0) out(`\x1b[31m[exit ${result.exitCode}]\x1b[0m\r\n`);
+    } catch (error) {
+      out(`\x1b[31m${error instanceof Error ? error.message : 'command failed'}\x1b[0m\r\n`);
+    }
+    out('$ ');
   }
 
   resizeShell(cols: number, rows: number): void {
     this.shellProcess?.resize({ cols, rows });
   }
 
-  /** True once the container exists, even if the dev server is still booting. */
+  /** True once a runtime exists, even if the dev server is still booting. */
   hasInstance(): boolean {
-    return this.instance !== null;
+    return this.instance !== null || (this.mode === 'server' && this.serverUrl !== null);
   }
 
   async runCommand(command: string): Promise<number> {
@@ -291,6 +419,9 @@ class WebContainerManager {
     command: string,
     timeoutMs = 60_000,
   ): Promise<{ output: string; exitCode: number }> {
+    if (this.mode === 'server' && this.projectId) {
+      return sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
+    }
     if (!this.instance) {
       throw new Error('Preview is not running. Ask the user to start the preview, then retry.');
     }
@@ -339,6 +470,12 @@ class WebContainerManager {
   }
 
   async stop(): Promise<void> {
+    if (this.mode === 'server' && this.projectId) {
+      void sandboxClient.stopPreview(this.projectId).catch(() => undefined);
+    }
+    this.mode = null;
+    this.shellOutput = null;
+    this.shellBuffer = '';
     // A half-booted container can throw from kill()/teardown(); every step is
     // guarded so the caller always ends up with a cleared instance and the
     // browser actually releases the runtime's memory.

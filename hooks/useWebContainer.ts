@@ -8,6 +8,7 @@ import {
   type WorkspaceLogLine,
 } from '@/lib/webcontainer/manager';
 import type { ProjectFileInput } from '@/lib/webcontainer/tree';
+import { sandboxClient } from '@/lib/sandbox/client';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -42,8 +43,14 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
   const startedFor = useRef<string | null>(null);
 
   useEffect(() => {
+    webcontainerManager.setProjectId(projectId);
     setSupported(webcontainerManager.supported);
-  }, []);
+    // A reachable sandbox server makes the workspace usable even when the
+    // browser cannot run WebContainers (no cross-origin isolation).
+    void sandboxClient.available().then((reachable) => {
+      if (reachable) setSupported(true);
+    });
+  }, [projectId]);
 
   useEffect(() => {
     const offProgress = webcontainerManager.onProgress(({ status: next, message: text }: BootProgress) => {
