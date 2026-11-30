@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
 import { formatUsd } from '@/lib/usage/cost';
+import { modelLabel } from '@/lib/usage/labels';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -62,10 +63,6 @@ function compactNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(Math.max(0, Math.round(value)));
 }
 
-function shortModel(model: string | null): string {
-  if (!model) return 'Unknown model';
-  return model.replace(/^[^/]+\//, '').replace(/:free$/, ' · free');
-}
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', {
@@ -310,7 +307,7 @@ export default function UsagePanel({ compact = false }: { compact?: boolean }) {
                       {summary.byModel.map((row) => (
                         <tr key={row.model} className="text-zinc-300">
                           <td className="px-3 py-2">
-                            <span className="block truncate text-zinc-200">{shortModel(row.model)}</span>
+                            <span className="block truncate text-zinc-200">{modelLabel(row.model)}</span>
                             <span className="block truncate font-mono text-[10px] text-zinc-600">{row.model}</span>
                           </td>
                           <td className="px-3 py-2 text-right">{compactNumber(row.requests)}</td>
@@ -339,7 +336,7 @@ export default function UsagePanel({ compact = false }: { compact?: boolean }) {
                   {summary.recent.map((row) => (
                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                       <div className="min-w-0">
-                        <p className="truncate text-zinc-200">{shortModel(row.actualModel)}</p>
+                        <p className="truncate text-zinc-200">{modelLabel(row.actualModel)}</p>
                         <p className="text-[10px] text-zinc-500">
                           {formatTime(row.createdAt)} · {compactNumber(row.inputTokens)} in / {compactNumber(row.outputTokens)} out
                         </p>
