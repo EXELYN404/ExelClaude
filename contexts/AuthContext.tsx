@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { getSupabasePublicEnv } from '@/lib/supabase/env';
 
 interface AuthContextType {
   user: User | null;
@@ -17,6 +18,30 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/**
+ * A provider that Supabase has not enabled answers /authorize with a bare JSON
+ * 400, which the browser then renders as a blank page. Ask first, so the user
+ * gets a sentence instead of a dead end.
+ */
+const providerEnabledCache = new Map<'google' | 'github', boolean>();
+
+async function isProviderEnabled(provider: 'google' | 'github'): Promise<boolean> {
+  const cached = providerEnabledCache.get(provider);
+  if (cached !== undefined) return cached;
+  try {
+    const { url, anonKey } = getSupabasePublicEnv();
+    const response = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: anonKey } });
+    if (!response.ok) return true;
+    const settings = (await response.json()) as { external?: Record<string, boolean> };
+    const enabled = settings.external?.[provider] === true;
+    providerEnabledCache.set(provider, enabled);
+    return enabled;
+  } catch {
+    // A failed probe must never block a working sign-in.
+    return true;
+  }
+}
 
 export function useAuth(): AuthContextType {
   const ctx = useContext(AuthContext);
@@ -90,6 +115,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signInWithOAuth = useCallback(async (provider: 'github' | 'google', nextPath = '/app') => {
+    if (!(await isProviderEnabled(provider))) {
+      throw new Error('Unsupported provider: provider is not enabled');
+    }
     const supabase = createSupabaseBrowserClient();
     const callback = new URL('/auth/callback', window.location.origin);
     callback.searchParams.set('next', nextPath);
