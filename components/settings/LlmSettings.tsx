@@ -223,7 +223,8 @@ export default function LlmSettings() {
       )}
 
       <p className="border-t border-white/10 pt-3 text-[11px] text-zinc-500">
-        Model: <span className="text-zinc-300">{settings.model || 'OpenRouter Auto-Free'}</span>. Auto-Free rotates across healthy free models before rate limits are hit.
+        Model: <span className="text-zinc-300">EXELYN Auto-Free</span>. Each message is routed to a healthy free
+        provider, so rate limits from one are skipped rather than surfaced.
       </p>
 
       {message && (
