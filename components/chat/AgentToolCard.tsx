@@ -194,17 +194,16 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
         </span>
       </button>
 
-      {toolName === 'send_file' && kind === 'result' && !isError && projectId && (
+      {/* The call row carries the path; the result row only carries the text. */}
+      {toolName === 'send_file' && !isError && projectId && path && (
         <div className="border-t border-zinc-800 px-2.5 py-2">
           <a
-            href={`/api/projects/${projectId}/files/download?path=${encodeURIComponent(
-              String(input.path ?? ''),
-            )}`}
+            href={`/api/projects/${projectId}/files/download?path=${encodeURIComponent(path)}`}
             download
             className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-400/20"
           >
             <Download size={12} />
-            {String(input.path ?? '').split('/').pop() || 'Download'}
+            {path.split('/').pop() || 'Download'}
           </a>
           {typeof input.note === 'string' && input.note.trim() && (
             <p className="mt-1 text-[11px] text-zinc-400">{input.note}</p>
