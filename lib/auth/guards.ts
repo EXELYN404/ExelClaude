@@ -45,6 +45,11 @@ async function ensureUserRecord(user: User) {
   const avatarUrl =
     (typeof metadata.avatar_url === 'string' && metadata.avatar_url) || null;
 
+  // A write on every request cost 2.5s per turn on the pooled database; the
+  // profile only needs creating once.
+  const existing = await prisma.user.findUnique({ where: { id: user.id } });
+  if (existing) return existing;
+
   return prisma.user.upsert({
     where: { id: user.id },
     create: {
@@ -85,10 +90,15 @@ export async function requireProjectAccess(projectId: string) {
   // The profile upsert and the project lookup do not depend on each other.
   const startedAt = Date.now();
   const [profile, project] = await Promise.all([
-    ensureUserRecord(user),
-    prisma.project.findFirst({ where: { id: projectId, userId: user.id } }),
+    ensureUserRecord(user).then((value) => {
+      console.log(`[Timing] profile ${Date.now() - startedAt}ms`);
+      return value;
+    }),
+    prisma.project.findFirst({ where: { id: projectId, userId: user.id } }).then((value) => {
+      console.log(`[Timing] project ${Date.now() - startedAt}ms`);
+      return value;
+    }),
   ]);
-  console.log(`[Timing] profile+project ${Date.now() - startedAt}ms`);
   if (!project) throw new NotFoundError('Project not found');
   return { user, profile, project };
 }
