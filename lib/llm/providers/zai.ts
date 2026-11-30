@@ -30,6 +30,24 @@ export const zaiProvider: GatewayProvider = {
       supportsTools: true,
       firstTokenBudgetMs: 9_000,
     },
+    // Image readers, never answering layers: GLM-4.5V first, the older free
+    // vision model as a fallback if the account cannot reach the new one.
+    {
+      id: 'glm-4.5v',
+      modelEnv: 'ZAI_VISION_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 20_000,
+    },
+    {
+      id: 'glm-4v-flash',
+      modelEnv: 'ZAI_VISION_FALLBACK_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 20_000,
+    },
   ],
   extraBody: { thinking: { type: 'disabled' } },
   quotaHeaders: [],

@@ -15,6 +15,11 @@ export interface ProviderModelSpec {
   modelEnv?: string;
   supportsTools: boolean;
   supportsVision?: boolean;
+  /**
+   * Reads images only. Such a model never answers a turn: it exists so a
+   * text-only brain can still be handed what is in the picture.
+   */
+  visionOnly?: boolean;
   /** Extra budget for the first token, on top of `GATEWAY_FIRST_TOKEN_MS`. */
   firstTokenBudgetMs?: number;
 }

@@ -41,6 +41,7 @@ import {
   hasExelynFreeKey,
   neutralizeFreeModelError,
 } from '@/lib/llm/exelyn-free';
+import { AUTO_FREE_MODEL_ID } from '@/lib/llm/openrouter';
 import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
@@ -52,7 +53,7 @@ import {
   recordGatewayLatency,
   recordGatewayRateLimit,
   neutralizeGatewayError,
-  visionLayer,
+  visionLayers,
   type GatewayLayer,
 } from '@/lib/llm/gateways';
 import { classifyGatewayFailure } from '@/lib/llm/gateway-health';
@@ -168,33 +169,41 @@ async function describeImages(
     .filter((url) => /^https?:\/\//i.test(url))
     .slice(0, 4);
   if (urls.length === 0) return null;
+  const startedAt = Date.now();
 
-  const layer = visionLayer();
-  if (!layer) return null;
-
-  try {
-    const { text } = await generateText({
-      model: layer.create(),
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text:
-                'Jelaskan gambar ini secara rinci dalam Bahasa Indonesia: objek, teks yang terlihat ' +
-                '(tulis persis), tata letak, warna, dan elemen UI bila ada. Ringkas tetapi lengkap.',
-            },
-            ...urls.map((url) => ({ type: 'image' as const, image: new URL(url) })),
-          ],
-        },
-      ],
-    });
-    return text.trim() || null;
-  } catch (error) {
-    console.warn('[Agent] Vision pre-pass failed:', error);
-    return null;
+  for (const layer of visionLayers()) {
+    try {
+      const { text } = await generateText({
+        model: layer.create(),
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text:
+                  'Jelaskan gambar ini secara rinci dalam Bahasa Indonesia: objek, teks yang terlihat ' +
+                  '(tulis persis), tata letak, warna, dan elemen UI bila ada. Ringkas tetapi lengkap.',
+              },
+              ...urls.map((url) => ({ type: 'image' as const, image: new URL(url) })),
+            ],
+          },
+        ],
+      });
+      const description = text.trim();
+      if (description) {
+        recordGatewayLatency(layer, Date.now() - startedAt);
+        return description;
+      }
+    } catch (error) {
+      const kind = classifyGatewayFailure(error);
+      if (kind === 'rate-limit') recordGatewayRateLimit(layer, error);
+      else if (kind === 'model-missing') markGatewayModelUnavailable(layer, error);
+      else recordGatewayFailure(layer);
+      console.warn(`[Agent] Vision reader ${layer.modelId} failed (${kind}):`, error);
+    }
   }
+  return null;
 }
 
 async function loadConversationHistory(
@@ -369,7 +378,11 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const requested = requestedModel?.trim();
     const wantsExelyn =
       (hasExelynFreeKey() || hasAnyGateway()) &&
-      (!requested || requested === 'auto' || requested === EXELYN_FREE_MODEL_ID);
+      (!requested ||
+        requested === 'auto' ||
+        requested === EXELYN_FREE_MODEL_ID ||
+        // Legacy alias still stored on older project rows.
+        requested === AUTO_FREE_MODEL_ID);
     // The branded model is served by the gateway chain, which never touches the
     // user's own key, so its turns can skip the credential lookup (3.5s in prod).
     const config = wantsExelyn ? null : await resolveUserLlmConfig(userId, cliSource);
@@ -423,9 +436,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       throw new Error('No OpenRouter models are available right now. Please try again shortly.');
     }
 
-    // Free text models reject image parts outright, so without a vision-capable
-    // upstream every attempt would fail with the same 400. Say what to fix.
-    if (wantsExelyn && hasImages && !candidates.some((candidate) => candidate.supportsVision)) {
+    // Free text models reject image parts outright, so without a reader every
+    // attempt would fail with the same 400. Say what to fix instead.
+    const hasReader = visionLayers().length > 0;
+    if (wantsExelyn && hasImages && !hasReader && !candidates.some((c) => c.supportsVision)) {
       throw new Error(
         'EXELYN Auto-Free belum punya model yang bisa membaca gambar. ' +
           'Tambahkan GEMINI_API_KEY (gratis di aistudio.google.com) pada Environment, ' +
@@ -467,11 +481,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const leadCanSee = isChatMode ? lead?.supportsVision : lead?.supportsVision && lead?.supportsTools;
     if (hasImages && !leadCanSee) {
       const description = await describeImages(images, attachments);
-      if (description) {
-        promptInstruction = `${instruction}\n\n## Isi gambar yang dilampirkan\n${description}`;
-        promptImages = undefined;
-        promptAttachments = (attachments ?? []).filter((item) => item.kind !== 'image');
+      if (!description) {
+        // Handing image parts to a blind model only earns a 400 per attempt,
+        // which the user would read as "sedang sibuk".
+        throw new Error(
+          'Gambar belum bisa dibaca: tidak ada model pembaca gambar yang tersedia saat ini. ' +
+            'Coba lagi beberapa saat, atau tambahkan GEMINI_API_KEY (gratis di aistudio.google.com).',
+        );
       }
+      promptInstruction = `${instruction}\n\n## Isi gambar yang dilampirkan\n${description}`;
+      promptImages = undefined;
+      promptAttachments = (attachments ?? []).filter((item) => item.kind !== 'image');
     }
 
     const modelMessages = [

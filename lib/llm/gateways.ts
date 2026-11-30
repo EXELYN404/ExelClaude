@@ -25,6 +25,8 @@ export interface GatewayLayer {
   supportsTools: boolean;
   /** The upstream accepts image parts; turns with attachments start here. */
   supportsVision?: boolean;
+  /** Reads images for other layers; never answers a turn itself. */
+  visionOnly?: boolean;
   /** Internal model id: diagnostics + dead-model skipping. */
   modelId: string;
   /** A layer that has not started answering by then is abandoned. */
@@ -69,6 +71,7 @@ function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLay
     key: provider.key,
     supportsTools: spec.supportsTools,
     supportsVision: spec.supportsVision,
+    visionOnly: spec.visionOnly,
     modelId,
     firstTokenMs: FIRST_TOKEN_MS + (spec.firstTokenBudgetMs ?? 0),
     isConfigured: () => providerKey(provider).length > 0,
@@ -332,7 +335,11 @@ export function gatewayLayersFor(
   const rank = profileRank(profile);
   const disabled = disabledProviders();
   const ordered = GATEWAY_LAYERS.filter(
-    (layer) => !disabled.has(layer.key) && layer.isConfigured() && !isGatewayModelUnavailable(layer),
+    (layer) =>
+      !layer.visionOnly &&
+      !disabled.has(layer.key) &&
+      layer.isConfigured() &&
+      !isGatewayModelUnavailable(layer),
   ).sort((a, b) => {
     const byPenalty = layerPenalty(a) - layerPenalty(b);
     if (byPenalty !== 0) return byPenalty;
@@ -404,14 +411,25 @@ export function gatewayCandidates(
 }
 
 /**
- * The layer used to turn images into text when the answering model cannot see
+ * Readers used to turn images into text when the answering model cannot see
  * them (agent turns need tools, and tool-capable vision models are scarce).
+ * Healthy layers first, then dedicated readers, then whatever is cooling down.
  */
+export function visionLayers(): GatewayLayer[] {
+  return GATEWAY_LAYERS.filter(
+    (layer) =>
+      layer.supportsVision && layer.isConfigured() && !isGatewayModelUnavailable(layer),
+  ).sort((a, b) => {
+    const byPenalty = layerPenalty(a) - layerPenalty(b);
+    if (byPenalty !== 0) return byPenalty;
+    const byDedicated = Number(Boolean(a.visionOnly)) - Number(Boolean(b.visionOnly));
+    if (byDedicated !== 0) return byDedicated;
+    return latencyScore(a) - latencyScore(b);
+  });
+}
+
 export function visionLayer(): GatewayLayer | null {
-  const candidates = GATEWAY_LAYERS.filter(
-    (layer) => layer.supportsVision && layer.isConfigured() && !isGatewayModelUnavailable(layer),
-  );
-  return candidates[0] ?? null;
+  return visionLayers()[0] ?? null;
 }
 
 /**
