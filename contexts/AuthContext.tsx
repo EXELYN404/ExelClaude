@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
@@ -30,6 +30,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Supabase hands the GitHub token to the browser session; mirror it server-side
+  // so repository access survives a page reload.
+  const storedProviderToken = useRef<string | null>(null);
+  const persistProviderToken = useCallback((session: Session | null) => {
+    const token = session?.provider_token;
+    if (!token || storedProviderToken.current === token) return;
+    storedProviderToken.current = token;
+    void fetch('/api/auth/github-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }).catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
@@ -44,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (sessionError) setError(sessionError.message);
           setSession(data.session ?? null);
           setUser(data.session?.user ?? null);
+          persistProviderToken(data.session ?? null);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -53,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(nextSession);
         setUser(nextSession?.user ?? null);
         setLoading(false);
+        persistProviderToken(nextSession);
       });
       unsubscribe = () => data.subscription.unsubscribe();
     } catch (clientError) {
@@ -64,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [persistProviderToken]);
 
   const refresh = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
@@ -80,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
-        ...(provider === 'github' ? { scopes: 'repo read:user' } : {}),
+        ...(provider === 'github' ? { scopes: 'repo read:user user:email' } : {}),
         redirectTo: callback.toString(),
       },
     });

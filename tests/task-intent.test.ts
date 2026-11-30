@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { BRAIN_PRIORITY, detectTaskIntent } from '@/lib/llm/task-intent';
+
+describe('detectTaskIntent', () => {
+  it('routes chat mode to the fast brain', () => {
+    expect(detectTaskIntent({ mode: 'chat', message: 'halo, apa kabar?' })).toBe('fast-chat');
+  });
+
+  it('routes code keywords to the code specialist', () => {
+    for (const message of [
+      'fix the navbar bug',
+      'perbaiki error di halaman login',
+      'ubah kode tailwind ini',
+      'refactor component Button',
+      'the api returns 500, please fix',
+    ]) {
+      expect(detectTaskIntent({ mode: 'agent', message })).toBe('code-specialist');
+    }
+  });
+
+  it('treats a failed command or a read_file step as debugging', () => {
+    expect(
+      detectTaskIntent({ mode: 'agent', message: 'lanjutkan', lastToolFailed: true }),
+    ).toBe('code-specialist');
+    expect(
+      detectTaskIntent({ mode: 'agent', message: 'lanjutkan', recentTools: ['read_file'] }),
+    ).toBe('code-specialist');
+  });
+
+  it('routes new project work to the architect brain', () => {
+    expect(
+      detectTaskIntent({ mode: 'agent', message: 'buatkan landing page SaaS modern' }),
+    ).toBe('agent-architect');
+    expect(detectTaskIntent({ mode: 'agent', message: 'rencanakan struktur aplikasi toko' })).toBe(
+      'agent-architect',
+    );
+  });
+});
+
+describe('BRAIN_PRIORITY', () => {
+  it('keeps all six brains in every profile, only reordering them', () => {
+    const profiles = Object.values(BRAIN_PRIORITY);
+    for (const order of profiles) {
+      expect(order).toHaveLength(6);
+      expect(new Set(order).size).toBe(6);
+    }
+    expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('groq');
+    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('mistral');
+    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('kilo');
+  });
+});

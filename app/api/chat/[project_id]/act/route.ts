@@ -19,6 +19,7 @@ import { upsertUserRequest, markUserRequestAsProcessing } from '@/lib/services/u
 import { seedWorkspace } from '@/lib/workspace/memory';
 import { createWorkspace } from '@/lib/workspace';
 import { runAgent } from '@/lib/agent/run';
+import { BRAIN_PROFILE_HEADER, detectTaskIntent } from '@/lib/llm/task-intent';
 import { uploadProjectAsset } from '@/lib/services/assets';
 import { prisma } from '@/lib/db/client';
 import type { ChatActRequest } from '@/types/backend';
@@ -160,6 +161,36 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       coerceString((body as Record<string, unknown>).conversation_id) ??
       randomUUID();
 
+    // Task-aware routing: pick the brain order for this turn from the mode, the
+    // message and where the conversation stands (e.g. just read a file, or a
+    // command failed). Pure string work — no extra API call, no latency.
+    const recentToolMessages = await prisma.message
+      .findMany({
+        where: {
+          projectId: project_id,
+          conversationId,
+          messageType: { in: ['tool_use', 'tool_result'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: { messageType: true, metadataJson: true },
+      })
+      .catch(() => []);
+    const recentTools = recentToolMessages
+      .filter((entry) => entry.messageType === 'tool_use')
+      .map((entry) => (entry.metadataJson as { toolName?: string } | null)?.toolName)
+      .filter((name): name is string => typeof name === 'string');
+    const latestToolMessage = recentToolMessages[0];
+    const lastToolFailed =
+      latestToolMessage?.messageType === 'tool_result' &&
+      Boolean((latestToolMessage.metadataJson as { isError?: boolean } | null)?.isError);
+    const brainProfile = detectTaskIntent({
+      mode,
+      message: instruction,
+      recentTools,
+      lastToolFailed,
+    });
+
     await seedWorkspace(project_id);
 
     const userMessage = await createMessage({
@@ -222,6 +253,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       requestedModel: selectedModel,
       workspace,
       images,
+      brainProfile,
     })
       .catch(async (error) => {
         console.error('[API] Agent run failed:', error);
@@ -259,13 +291,16 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       void task;
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'AI execution started',
-      requestId,
-      conversationId,
-      userMessageId: userMessage.id,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'AI execution started',
+        requestId,
+        conversationId,
+        userMessageId: userMessage.id,
+      },
+      { headers: { [BRAIN_PROFILE_HEADER]: brainProfile } },
+    );
   } catch (error) {
     console.error('[API] Failed to start AI execution:', error);
     return NextResponse.json(

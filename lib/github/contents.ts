@@ -224,6 +224,100 @@ export async function commitFiles(
   return commit.sha;
 }
 
+
+/** Text files larger than this are skipped when importing a repository. */
+const MAX_IMPORT_FILE_BYTES = 300_000;
+const MAX_IMPORT_FILES = 600;
+const BINARY_EXTENSIONS = /\.(png|jpe?g|gif|webp|ico|bmp|avif|woff2?|ttf|otf|eot|mp4|mov|mp3|wav|pdf|zip|gz|tar|7z|rar|exe|dll|so|dylib|class|jar|wasm|db|sqlite)$/i;
+
+export interface ImportedRepo {
+  files: RepoFile[];
+  truncated: boolean;
+  totalFiles: number;
+}
+
+/**
+ * Recursively read a repository branch into flat `{ path, content }` entries
+ * ready for `webcontainer.mount()`. Heavy folders, binaries and oversized files
+ * are skipped so a big repo never blows up the browser workspace.
+ */
+export async function importRepositoryTree(
+  userId: string,
+  { owner, repo, branch }: RepoRef,
+): Promise<ImportedRepo> {
+  const { octokit } = await getOctokitForUser(userId);
+  const ref = branch || (await octokit.rest.repos.get({ owner, repo })).data.default_branch;
+  const { data: tree } = await octokit.rest.git.getTree({
+    owner,
+    repo,
+    tree_sha: ref,
+    recursive: '1',
+  });
+
+  const candidates = (tree.tree ?? []).filter(
+    (item) =>
+      item.type === 'blob' &&
+      item.path &&
+      !isIgnoredRepoPath(item.path) &&
+      !BINARY_EXTENSIONS.test(item.path) &&
+      (item.size ?? 0) <= MAX_IMPORT_FILE_BYTES,
+  );
+
+  const selected = candidates.slice(0, MAX_IMPORT_FILES);
+  const files: RepoFile[] = [];
+  const concurrency = 8;
+
+  for (let index = 0; index < selected.length; index += concurrency) {
+    const batch = selected.slice(index, index + concurrency);
+    const results = await Promise.all(
+      batch.map(async (item) => {
+        try {
+          const { data: blob } = await octokit.rest.git.getBlob({
+            owner,
+            repo,
+            file_sha: item.sha as string,
+          });
+          const content = Buffer.from(blob.content, blob.encoding as BufferEncoding).toString('utf8');
+          return { path: item.path as string, content };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const result of results) if (result) files.push(result);
+  }
+
+  return {
+    files,
+    truncated: candidates.length > selected.length,
+    totalFiles: candidates.length,
+  };
+}
+
+/** Create a branch pointing at an existing commit. No-op when it already exists. */
+export async function ensureBranch(
+  userId: string,
+  { owner, repo }: RepoRef,
+  branch: string,
+  fromBranch: string,
+): Promise<void> {
+  const { octokit } = await getOctokitForUser(userId);
+  try {
+    const { data: base } = await octokit.rest.git.getRef({ owner, repo, ref: `heads/${fromBranch}` });
+    await octokit.rest.git.createRef({
+      owner,
+      repo,
+      ref: `refs/heads/${branch}`,
+      sha: base.object.sha,
+    });
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    // 422 = ref already exists, which is exactly the state we want.
+    if (status === 422) return;
+    throw error;
+  }
+}
+
 export async function listBranches(userId: string, owner: string, repo: string) {
   const { octokit } = await getOctokitForUser(userId);
   const { data } = await octokit.rest.repos.listBranches({ owner, repo, per_page: 100 });

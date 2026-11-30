@@ -6,6 +6,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import GitHubRepoModal from '@/components/modals/GitHubRepoModal';
 import VercelProjectModal from '@/components/modals/VercelProjectModal';
 import SupabaseModal from '@/components/modals/SupabaseModal';
+import { useAuth } from '@/contexts/AuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -35,6 +36,13 @@ interface ServiceSettingsProps {
 }
 
 export function ServiceSettings({ projectId, onOpenGlobalSettings }: ServiceSettingsProps) {
+  const { signInWithGitHub } = useAuth();
+  const [githubAccount, setGithubAccount] = useState<{
+    connected: boolean;
+    source: 'oauth' | 'pat' | null;
+    login: string | null;
+    needsReauth: boolean;
+  } | null>(null);
   const [tokenStatus, setTokenStatus] = useState<{
     github: boolean | null;
     supabase: boolean | null;
@@ -134,11 +142,17 @@ export function ServiceSettings({ projectId, onOpenGlobalSettings }: ServiceSett
   // Check if tokens exist for all services
   const checkTokens = useCallback(async () => {
     try {
-      const [githubRes, supabaseRes, vercelRes] = await Promise.all([
+      const [githubRes, supabaseRes, vercelRes, githubStatusRes] = await Promise.all([
         fetch(`${API_BASE}/api/tokens/github`),
         fetch(`${API_BASE}/api/tokens/supabase`),
-        fetch(`${API_BASE}/api/tokens/vercel`)
+        fetch(`${API_BASE}/api/tokens/vercel`),
+        fetch(`${API_BASE}/api/github/status`, { cache: 'no-store' }),
       ]);
+
+      if (githubStatusRes.ok) {
+        const payload = await githubStatusRes.json().catch(() => ({}));
+        setGithubAccount(payload?.connection ?? null);
+      }
       
       setTokenStatus({
         github: githubRes.ok,
@@ -268,7 +282,16 @@ export function ServiceSettings({ projectId, onOpenGlobalSettings }: ServiceSett
                       {service.connected && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-emerald-300 bg-emerald-900/40 whitespace-nowrap">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          Connected
+                          {service.id === 'github' && githubAccount?.source === 'oauth'
+                            ? 'Connected via GitHub Account'
+                            : service.id === 'github' && githubAccount?.source === 'pat'
+                            ? 'Connected via Personal Token'
+                            : 'Connected'}
+                        </span>
+                      )}
+                      {service.id === 'github' && githubAccount?.needsReauth && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-amber-300 bg-amber-900/30 whitespace-nowrap">
+                          Re-authorize needed
                         </span>
                       )}
                       {!service.connected && tokenStatus[service.id as keyof typeof tokenStatus] === false && (
@@ -337,6 +360,16 @@ export function ServiceSettings({ projectId, onOpenGlobalSettings }: ServiceSett
                             disabled={isLoading}
                           >
                             {isLoading ? 'Pushing...' : 'Push changes'}
+                          </button>
+                        )}
+                        {service.id === 'github' && (
+                          <button
+                            onClick={() => void signInWithGitHub(window.location.pathname || '/app')}
+                            className="px-4 py-2 text-sm rounded-xl border border-zinc-700 text-zinc-200 hover:bg-zinc-800 transition whitespace-nowrap flex-1 sm:flex-none"
+                            disabled={isLoading}
+                            title="Re-run GitHub OAuth to refresh repository scopes"
+                          >
+                            Re-authorize
                           </button>
                         )}
                         <button

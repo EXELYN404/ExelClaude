@@ -29,6 +29,12 @@ export interface ToolCallbacks {
   runCommand?: (command: string) => Promise<{ output: string; exitCode: number | null; status: string }>;
   /** Publishes the agent's task checklist so the chat can render progress. */
   onTodoUpdate?: (tasks: TodoTask[]) => void | Promise<void>;
+  /** Commits the workspace to the linked GitHub repository. */
+  pushToGitHub?: (input: {
+    message?: string;
+    mode?: 'branch' | 'pr';
+    branch?: string | null;
+  }) => Promise<{ commitSha: string; branch: string; pullRequestUrl?: string }>;
 }
 
 function truncate(value: string, limit = 20_000): string {
@@ -217,6 +223,26 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
 
         if (results.length === 0) return `No matches for "${query}".`;
         return `${results.length} match(es):\n${results.join('\n')}`;
+      }),
+    }),
+    github_push: tool({
+      description:
+        'Commit the current workspace to the connected GitHub repository and push it. ' +
+        'Use it when the user asks to commit/push their changes. Optionally open a pull request instead of pushing to the branch.',
+      inputSchema: zodSchema(
+        z.object({
+          message: z.string().describe('Commit message, e.g. "fix navbar"'),
+          mode: z.enum(['branch', 'pr']).optional().describe('Push to the branch (default) or open a pull request'),
+          branch: z.string().optional().describe('Optional target branch name'),
+        }),
+      ),
+      execute: wrap('github_push', async ({ message, mode, branch }) => {
+        if (!callbacks.pushToGitHub) {
+          return 'ERROR: GitHub is not connected for this project. Ask the user to connect a repository in the workspace header.';
+        }
+        const result = await callbacks.pushToGitHub({ message, mode, branch: branch ?? null });
+        const link = result.pullRequestUrl ? ` Pull request: ${result.pullRequestUrl}` : '';
+        return `Pushed commit ${result.commitSha.slice(0, 7)} to ${result.branch}.${link}`;
       }),
     }),
     update_todo: tool({

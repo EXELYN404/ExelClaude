@@ -22,7 +22,7 @@ import {
   markUserRequestAsFailed,
 } from '@/lib/services/user-requests';
 import { updateProjectActivity } from '@/lib/services/project';
-import { autoSyncProjectToGitHub } from '@/lib/services/github';
+import { autoSyncProjectToGitHub, pushWorkspaceToGitHub } from '@/lib/services/github';
 import { createAgentTools } from './tools';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
@@ -38,6 +38,7 @@ import {
   hasAnyGateway,
   neutralizeGatewayError,
 } from '@/lib/llm/gateways';
+import type { BrainProfile } from '@/lib/llm/task-intent';
 import type { LanguageModel } from 'ai';
 
 /**
@@ -74,6 +75,8 @@ export interface RunAgentOptions {
   images?: AgentImage[];
   /** `agent` gets the full toolset; `chat` is a plain conversation. */
   mode?: 'agent' | 'chat';
+  /** Task-aware brain order for the branded model; defaults to agent-architect. */
+  brainProfile?: BrainProfile;
 }
 
 const CHAT_SYSTEM_PROMPT = `You are EXELYN AI in Chat mode: a friendly, knowledgeable assistant.
@@ -120,6 +123,8 @@ function describeToolCall(name: string, input: unknown): string {
       return `Ran command: ${String(args.command ?? '')}`;
     case 'update_todo':
       return 'Updated the task list';
+    case 'github_push':
+      return `Pushed to GitHub: ${String(args.message ?? 'update')}`;
     default:
       return `Called ${name}`;
   }
@@ -218,6 +223,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     workspace,
     images,
     mode = 'agent',
+    brainProfile = 'agent-architect',
   } = options;
   const isChatMode = mode === 'chat';
 
@@ -250,7 +256,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // then OpenRouter's free rotation, so one upstream outage never ends a turn.
     const candidates: Candidate[] = wantsExelyn
       ? [
-          ...gatewayCandidates({ toolsOnly: !isChatMode }),
+          ...gatewayCandidates({ toolsOnly: !isChatMode, profile: brainProfile }),
           ...(await resolveModelCandidates(requested === EXELYN_FREE_MODEL_ID ? null : requested)),
         ]
       : await resolveModelCandidates(requested);
@@ -314,6 +320,12 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           });
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
+        pushToGitHub: (input) =>
+          pushWorkspaceToGitHub(userId, projectId, {
+            message: input.message,
+            mode: input.mode,
+            branch: input.branch,
+          }),
         onTodoUpdate: async (tasks) => {
           const message = await createMessage({
             projectId,

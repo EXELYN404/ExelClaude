@@ -23,6 +23,7 @@ import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/ex
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
 import { useWebContainer } from '@/hooks/useWebContainer';
+import { RepoDeliveryMenu } from '@/components/github/RepoDeliveryMenu';
 import {
   PREVIEW_IDLE_TIMEOUT_MS,
   isPreviewIdle,
@@ -42,7 +43,6 @@ import {
   type ActiveModelOption,
 } from '@/lib/utils/cliOptions';
 
-const Threads = dynamic(() => import('@/components/ui/Threads'), { ssr: false });
 const ProjectSettings = dynamic(
   () => import('@/components/settings/ProjectSettings').then((m) => m.ProjectSettings),
   { ssr: false }
@@ -251,6 +251,7 @@ export default function ChatPage() {
   } = useUserRequests({ projectId });
   
   const [projectName, setProjectName] = useState<string>('');
+
   const [projectDescription, setProjectDescription] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -402,6 +403,21 @@ export default function ChatPage() {
   useEffect(() => {
     if (workspaceUrl) setPreviewUrl(workspaceUrl);
   }, [workspaceUrl]);
+
+  // The header shows the project name; fetch it once per project.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_BASE}/api/projects/${projectId}`, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        const name = payload?.data?.name ?? payload?.name;
+        if (!cancelled && typeof name === 'string') setProjectName(name);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     workspaceFailedRef.current = workspaceStatus === 'error';
@@ -990,6 +1006,18 @@ const persistProjectPreferences = useCallback(
       setTree([]);
     }
   }, [projectId, loadSubdirectory]);
+
+  // A GitHub import replaces the whole workspace, so reload the tree and reboot
+  // the container instead of patching individual files.
+  const handleRepoImported = useCallback(async () => {
+    try {
+      await loadTree('.');
+      await stopWorkspace();
+      await startWorkspace();
+    } catch (error) {
+      console.warn('Failed to reload workspace after GitHub import:', error);
+    }
+  }, [loadTree, stopWorkspace, startWorkspace]);
 
   // Load folder contents
   const handleLoadFolder = useCallback(async (folderPath: string) => {
@@ -2965,26 +2993,6 @@ const persistProjectPreferences = useCallback(
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
-          <Threads
-            color={[1, 1, 1]}
-            accentColor={[0.45, 0.45, 0.48]}
-            lineCount={26}
-            speed={0.24}
-            amplitude={1.25}
-            distance={0.4}
-            waves={1.0}
-            split={0.04}
-            fray={0.5}
-            thickness={0.55}
-            softness={1.25}
-            angle={25}
-            taper={0.85}
-            brightness={1.05}
-            fade={0.32}
-            opacity={0.13}
-          />
-        </div>
         <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#070709]/80 px-3 backdrop-blur-xl">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -2997,7 +3005,10 @@ const persistProjectPreferences = useCallback(
             <span className="h-4 w-px bg-white/10" aria-hidden="true" />
             <span className="truncate text-xs text-zinc-400">{projectName || 'Loading...'}</span>
           </div>
-          <UserMenu />
+          <div className="flex items-center gap-2">
+            <RepoDeliveryMenu projectId={projectId} onImported={handleRepoImported} />
+            <UserMenu />
+          </div>
         </header>
 
         <div className="relative z-10 flex min-h-0 flex-1">
@@ -3893,11 +3904,7 @@ const persistProjectPreferences = useCallback(
                     )}
                   </div>
                 ) : (
-                  <div className="h-full w-full flex items-center justify-center bg-[#09090B]/55 relative">
-                    <div className="pointer-events-none absolute inset-0">
-                      <div className="absolute inset-0 bg-[#050507]/30" />
-                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_100%,rgba(255,255,255,0.05),transparent_70%)]" />
-                    </div>
+                  <div className="relative flex h-full w-full items-center justify-center bg-[#09090B]">
 
                     {/* Content with z-index to be above gradient */}
                     <div className="relative z-10 w-full h-full flex items-center justify-center">

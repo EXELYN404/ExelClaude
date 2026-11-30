@@ -2,7 +2,6 @@
 import dynamic from 'next/dynamic';
 
 // Heavy, non-critical widgets are loaded on demand so the first paint stays light.
-const Threads = dynamic(() => import('@/components/ui/Threads'), { ssr: false });
 const GlobalSettings = dynamic(() => import('@/components/settings/GlobalSettings'), { ssr: false });
 const DeleteProjectModal = dynamic(() => import('@/components/modals/DeleteProjectModal'), { ssr: false });
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
@@ -616,27 +615,6 @@ export default function HomePage() {
 
   return (
     <div className="flex h-screen relative overflow-hidden bg-[#050507]">
-      <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
-        <Threads
-          color={[1, 1, 1]}
-          accentColor={[0.45, 0.45, 0.48]}
-          lineCount={30}
-          speed={0.28}
-          amplitude={1.3}
-          distance={0.4}
-          waves={1.0}
-          split={0.04}
-          fray={0.5}
-          thickness={0.55}
-          softness={1.25}
-          angle={25}
-          taper={0.85}
-          brightness={1.1}
-          fade={0.3}
-          opacity={0.16}
-        />
-      </div>
-
       <div className="fixed top-3 right-4 z-50">
         <UserMenu />
       </div>

@@ -64,6 +64,42 @@ export async function saveGithubCredential(userId: string, input: GithubCredenti
   return record;
 }
 
+export interface GithubConnectionInfo {
+  connected: boolean;
+  source: 'oauth' | 'pat' | null;
+  login: string | null;
+  scopes: string[];
+  /** True when the stored OAuth grant lacks repo write access and must be re-authorized. */
+  needsReauth: boolean;
+}
+
+/** Connection summary for the Integrations screen; never exposes the token. */
+export async function describeGithubConnection(userId: string): Promise<GithubConnectionInfo> {
+  const credential = await prisma.userCredential.findUnique({
+    where: { userId_provider: { userId, provider: GITHUB_PROVIDER } },
+  });
+
+  if (credential) {
+    const scopes = (credential.scope ?? '').split(/[,\s]+/).filter(Boolean);
+    return {
+      connected: true,
+      source: 'oauth',
+      login: credential.githubLogin,
+      scopes,
+      needsReauth: scopes.length > 0 && !scopes.includes('repo'),
+    };
+  }
+
+  const manual = await prisma.serviceToken.findUnique({
+    where: { userId_provider: { userId, provider: GITHUB_PROVIDER } },
+  });
+  if (manual) {
+    return { connected: true, source: 'pat', login: null, scopes: [], needsReauth: false };
+  }
+
+  return { connected: false, source: null, login: null, scopes: [], needsReauth: false };
+}
+
 export async function hasGithubCredential(userId: string): Promise<boolean> {
   const [oauth, manual] = await Promise.all([
     prisma.userCredential.count({ where: { userId, provider: GITHUB_PROVIDER } }),
