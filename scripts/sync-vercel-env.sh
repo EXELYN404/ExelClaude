@@ -27,12 +27,14 @@ vc() {
 # Values that must differ from the local file in a hosted runtime.
 declare -A OVERRIDES=(
   [NEXT_PUBLIC_APP_URL]="https://exelyn-ai.vercel.app"
+  [OPENROUTER_MODEL]="exelyn-auto-free"
 )
 
-# Never copied automatically. GITHUB_TOKEN here is a repo-scoped credential that
-# the GitHub Models gateway would use as a raw API key; set it by hand in the
-# Vercel dashboard with a models-only PAT if that gateway should stay enabled.
-SKIP="GITHUB_TOKEN"
+# Never copied automatically: GITHUB_TOKEN is a repo-scoped credential the GitHub
+# Models gateway would use as a raw API key (set a models-only PAT by hand if that
+# gateway should stay enabled), and the E2B/SANDBOX_PROVIDER keys are no longer
+# read by any code path.
+SKIP_PATTERN="GITHUB_TOKEN|E2B_API_KEY|E2B_TEMPLATE|SANDBOX_PROVIDER"
 
 targets=(production preview development)
 
@@ -45,8 +47,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   key=${line%%=*}
   value=${line#*=}
   case "$key" in *[!A-Z0-9_]*) continue ;; esac
-  if [ "$key" = "$SKIP" ]; then
-    echo "skip   $key (credential; set manually in the dashboard)"
+  if printf '%s' "$key" | grep -Eq "^($SKIP_PATTERN)$"; then
+    echo "skip   $key (not pushed automatically)"
     skipped=$((skipped + 1))
     continue
   fi
