@@ -83,3 +83,11 @@ release/
 
 # local production builds (NEXT_DIST_DIR)
 .next-prod/
+
+# video project (Remotion)
+/video/node_modules
+/video/out
+/video/.remotion
+
+# demo video duplicate at repo root (download copy)
+/exelyn-demo-9x16.mp4

@@ -1,0 +1,17 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="EXELYN AI">
+  <title>EXELYN AI</title>
+  <!-- Left Ear -->
+  <path d="M26 20L52 40L26 58V20Z" fill="#FFFFFF"/>
+  <!-- Right Ear -->
+  <path d="M94 20L68 40L94 58V20Z" fill="#A1A1AA"/>
+  <!-- Forehead / Top Section -->
+  <path d="M52 40H68L60 66L52 40Z" fill="#FFFFFF"/>
+  <!-- Left Cheek -->
+  <path d="M26 58L52 40L60 66L36 82L26 58Z" fill="#D4D4D8"/>
+  <!-- Right Cheek -->
+  <path d="M94 58L68 40L60 66L84 82L94 58Z" fill="#FFFFFF"/>
+  <!-- Chin & Lower Nose -->
+  <path d="M36 82L60 66L84 82L60 102L36 82Z" fill="#71717A"/>
+  <!-- Sharp Center Nose -->
+  <path d="M54 74H66L60 83L54 74Z" fill="#FFFFFF"/>
+</svg>

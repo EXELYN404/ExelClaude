@@ -1,0 +1,26 @@
+{
+  "name": "exelyn-demo-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remotion composition for the 60s EXELYN AI 9:16 demo",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts ExelynDemo out/exelyn-demo-9x16.mp4 --codec=h264 --crf=18 --pixel-format=yuv420p --concurrency=4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/google-fonts": "4.0.547",
+    "@remotion/media-utils": "4.0.547",
+    "@remotion/renderer": "4.0.547",
+    "@remotion/bundler": "4.0.547",
+    "lucide-react": "^0.469.0",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.0.0",
+    "@types/react-dom": "19.0.0",
+    "typescript": "5.7.2"
+  }
+}
