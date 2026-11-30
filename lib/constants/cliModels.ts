@@ -1,3 +1,5 @@
+import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from './exelyn';
+import { AUTO_FREE_MODEL_ID } from './openrouter';
 import { CLAUDE_DEFAULT_MODEL, CLAUDE_MODEL_DEFINITIONS, getClaudeModelDisplayName, normalizeClaudeModelId } from './claudeModels';
 import { CODEX_DEFAULT_MODEL, CODEX_MODEL_DEFINITIONS, getCodexModelDisplayName, normalizeCodexModelId } from './codexModels';
 import { CURSOR_DEFAULT_MODEL, CURSOR_MODEL_DEFINITIONS, getCursorModelDisplayName, normalizeCursorModelId } from './cursorModels';
@@ -69,6 +71,13 @@ export function normalizeModelId(cli: string | null | undefined, model?: string 
       );
       return match ? match.id : trimmed;
     }
+    // The branded router has no model list of its own: keep whatever it is
+    // asked for and never fall through to the Claude defaults below.
+    case 'openrouter': {
+      const trimmed = model?.trim();
+      if (!trimmed || trimmed === AUTO_FREE_MODEL_ID) return EXELYN_FREE_MODEL_ID;
+      return trimmed;
+    }
     case 'claude':
     default:
       return normalizeClaudeModelId(model);
@@ -95,6 +104,10 @@ export function getModelDisplayName(cli: string | null | undefined, modelId?: st
       const normalized = normalizeModelId('gemini', modelId);
       const match = MODEL_DEFINITIONS.gemini.find((def) => def.id === normalized);
       return match?.name ?? normalized;
+    }
+    case 'openrouter': {
+      const normalized = normalizeModelId('openrouter', modelId);
+      return normalized === EXELYN_FREE_MODEL_ID ? EXELYN_FREE_MODEL_NAME : normalized;
     }
     case 'claude':
     default:
