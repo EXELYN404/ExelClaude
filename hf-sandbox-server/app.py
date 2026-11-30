@@ -523,6 +523,11 @@ async def preview_proxy(project_id: str, path: str, request: Request) -> Respons
         raise HTTPException(status_code=404, detail="Preview is not running for this project")
 
     prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
+    if not prefix:
+        # Reached directly: derive the mount point from the request path.
+        tail = f"/{path}" if path else "/"
+        if request.url.path.endswith(tail):
+            prefix = request.url.path[: len(request.url.path) - len(tail)].rstrip("/")
     target = f"http://127.0.0.1:{preview.port}/{path}"
     if request.url.query:
         target = f"{target}?{request.url.query}"
@@ -639,22 +644,15 @@ demo = build_ui()
 app = gr.mount_gradio_app(app, demo, path="/")
 
 
-def _prepend_sandbox_routes(target: FastAPI) -> None:
-    """Puts /api/* and /preview/* ahead of Gradio's catch-all mount."""
-    ours = [
-        route
-        for route in app.router.routes
-        if str(getattr(route, "path", "")).startswith(("/api/", "/preview/"))
-    ]
-    target.router.routes[0:0] = ours
-    print(
-        "[routes] prepended",
-        len(ours),
-        [str(getattr(route, "path", "")) for route in ours][:8],
-        "| first:",
-        [str(getattr(route, "path", "")) for route in target.router.routes[:5]],
-        flush=True,
-    )
+# The Gradio frontend only proxies /gradio_api/* to Python, so the same routes
+# are also mounted under that prefix when running behind the Gradio app.
+sandbox_api = FastAPI(title="EXELYN Sandbox API", docs_url=None, redoc_url=None)
+sandbox_api.router.routes = list(app.router.routes)
+SANDBOX_MOUNT = "/gradio_api/sandbox"
+
+
+def _attach_sandbox_routes(target: FastAPI) -> None:
+    target.mount(SANDBOX_MOUNT, sandbox_api)
 
 
 def _patch_gradio_app() -> None:
@@ -664,7 +662,7 @@ def _patch_gradio_app() -> None:
 
     def create_app(blocks, *args, **kwargs):  # type: ignore[no-untyped-def]
         gradio_app = original(blocks, *args, **kwargs)
-        _prepend_sandbox_routes(gradio_app)
+        _attach_sandbox_routes(gradio_app)
         return gradio_app
 
     GradioApp.create_app = create_app  # type: ignore[method-assign]

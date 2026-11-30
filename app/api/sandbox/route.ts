@@ -106,7 +106,9 @@ function sandboxEndpoint(): { url: string; secret: string } {
   if (!url || !secret) {
     throw new Error('Sandbox server is not configured (HF_SANDBOX_URL / HF_SANDBOX_SECRET)');
   }
-  return { url, secret };
+  // Spaces served through Gradio only forward /gradio_api/* to the Python app.
+  const prefix = (process.env.HF_SANDBOX_PREFIX || '').trim().replace(/\/+$/, '');
+  return { url: `${url}${prefix}`, secret };
 }
 
 async function callSandbox<T>(route: ActionRoute, body: Payload | undefined): Promise<T> {
