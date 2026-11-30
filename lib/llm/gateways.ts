@@ -85,7 +85,11 @@ function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLay
  * (for example to keep prompts inside a single vendor).
  */
 function profileRank(profile: BrainProfile): Map<string, number> {
-  const override = parseProviderList(process.env.GATEWAY_ORDER);
+  // Unknown keys are dropped so a typo degrades to the profile order instead of
+  // flattening every layer to the same rank.
+  const override = parseProviderList(process.env.GATEWAY_ORDER).filter((key) =>
+    PROVIDERS.some((provider) => provider.key === key),
+  );
   const order = override.length > 0 ? override : BRAIN_PRIORITY[profile];
   return new Map(order.map((key, index) => [key, index]));
 }

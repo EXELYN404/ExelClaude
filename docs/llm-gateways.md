@@ -50,7 +50,7 @@ Variables, or `.env.local` for development). Never prefix them with
 | `LLM_GATEWAY_API_KEY` | for LLM Gateway | LLM Gateway API key |
 | `ZAI_MODEL` | optional | overrides `glm-4.5-flash` |
 | `LLM_GATEWAY_MODEL` | optional | overrides `auto` |
-| `GATEWAY_ORDER` | optional | comma list of provider keys, e.g. `groq,zai,llm-gateway` |
+| `GATEWAY_ORDER` | optional | comma list of provider keys, e.g. `groq,zai,llm-gateway`; unknown keys are ignored |
 | `GATEWAY_DISABLED` | optional | provider keys to leave out of the chain |
 | `GATEWAY_FIRST_TOKEN_MS` | optional | base first-token budget, default `6000` |
 
@@ -72,7 +72,8 @@ No change to `lib/agent/run.ts`, the routes or the UI is needed.
 
 ## Failover rules
 
-Order: `GATEWAY_ORDER` if set, otherwise the task profile. Within that order the
+Order: `GATEWAY_ORDER` if it names at least one known provider, otherwise the
+task profile. Within that order the
 chain is sorted by health first, then first-token latency, then profile rank:
 
 | Penalty | Meaning | How long |

@@ -91,6 +91,18 @@ describe('configurable order', () => {
     expect(keys[1]).toBe('groq');
   });
 
+  it('ignores unknown GATEWAY_ORDER keys instead of flattening the chain', async () => {
+    const { gatewayCandidates } = await loadGateways({ GATEWAY_ORDER: 'nope,zai' });
+    const keys = gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' }).map((e) => e.layerKey);
+    expect(keys[0]).toBe('zai');
+    expect(keys).not.toContain('nope');
+    expect(keys.filter((key) => key === 'zai')).toHaveLength(1);
+
+    const onlyUnknown = await loadGateways({ GATEWAY_ORDER: 'nope' });
+    const fallback = onlyUnknown.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
+    expect(fallback[0]?.layerKey).toBe('groq');
+  });
+
   it('drops providers listed in GATEWAY_DISABLED', async () => {
     const { gatewayCandidates } = await loadGateways({ GATEWAY_DISABLED: 'zai,llm-gateway' });
     const keys = gatewayCandidates({ toolsOnly: true }).map((entry) => entry.layerKey);
