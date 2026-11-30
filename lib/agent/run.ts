@@ -345,6 +345,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
   const mark = (label: string) =>
     console.log(`[Timing] run ${label} +${Date.now() - startedAt}ms`);
   let attemptedModel: string | null = null;
+  // The provider/model that actually answered, which may be none of the ids the
+  // user asked for. Reported as-is so the ledger and message metadata stay true.
+  let servedProvider: string | null = null;
+  let servedModel: string | null = null;
 
   try {
     // Everything the prompt needs is independent of the key lookup; fetching
@@ -733,6 +737,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         }
 
         usagePromise = attempt.usage;
+        servedProvider = candidate.layerKey ?? 'openrouter';
+        servedModel = candidate.modelId ?? candidate.id;
         recordModelResult(candidate.id, { ok: true, latencyMs: Date.now() - attemptStartedAt });
         console.log(
           `[Agent] done provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
@@ -859,8 +865,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         isFinal: true,
         isStreaming: false,
         metadata: {
-          provider: 'openrouter',
-          model: resolvedModelId,
+          provider: servedProvider ?? 'openrouter',
+          model: servedModel ?? resolvedModelId,
           durationMs: Date.now() - startedAt,
           ...(deliveredFiles.length > 0 ? { files: deliveredFiles } : {}),
         },
@@ -878,8 +884,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           userId,
           projectId,
           requestId,
+          provider: servedProvider ?? undefined,
           requestedModel: requestedModel ?? null,
-          actualModel: resolvedModelId,
+          actualModel: servedModel ?? resolvedModelId,
           inputTokens,
           outputTokens,
           status: 'succeeded',

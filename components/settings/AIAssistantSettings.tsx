@@ -12,7 +12,7 @@ export function AIAssistantSettings({ projectId: _projectId }: AIAssistantSettin
       <div>
         <h3 className="text-lg font-medium text-zinc-100">AI Assistant</h3>
         <p className="text-sm text-zinc-400">
-          EXELYN AI runs exclusively on OpenRouter. Pick the built-in free tier or bring your own key.
+          One model, several free providers behind it. Pick the built-in free tier or bring your own OpenRouter key.
         </p>
       </div>
       <LlmSettings />

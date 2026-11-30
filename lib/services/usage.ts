@@ -72,6 +72,20 @@ export async function getUsage(userId: string): Promise<UsageSnapshot> {
 
 export type UsageEventInput = UsageRowInput;
 
+async function addToRollingCounters(userId: string, inputTokens: number, outputTokens: number) {
+  // getOrCreateUsage resets an expired window, so the counters below only ever
+  // describe the current 24h period.
+  await getOrCreateUsage(userId);
+  await prisma.userUsage.update({
+    where: { userId },
+    data: {
+      inputTokens: { increment: inputTokens },
+      outputTokens: { increment: outputTokens },
+      requests: { increment: 1 },
+    },
+  });
+}
+
 /**
  * Persist one request in the usage ledger. The model that actually served the
  * request is stored, not just the one the user asked for, and cost is estimated
@@ -89,6 +103,7 @@ export async function recordUsageEvent(input: UsageEventInput): Promise<void> {
 
   const row = buildUsageRow(input, pricing);
   await prisma.llmUsageEvent.create({ data: row });
+  await addToRollingCounters(row.userId, row.inputTokens, row.outputTokens);
 }
 
 export interface UsageSummary {

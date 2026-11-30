@@ -11,6 +11,7 @@ import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getModelDefinitionsForCli, normalizeModelId } from '@/lib/constants/cliModels';
 import { fetchCliStatusSnapshot, createCliStatusFallback } from '@/hooks/useCLI';
 import type { CLIStatus } from '@/types/cli';
+import { version as appVersion } from '@/package.json';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -440,9 +441,9 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
             {activeTab === 'ai-agents' && (
               <div className="space-y-6">
                 <div>
-                  <h3 className="text-lg font-medium text-zinc-100 mb-1">OpenRouter</h3>
+                  <h3 className="text-lg font-medium text-zinc-100 mb-1">EXELYN Auto-Free</h3>
                   <p className="text-sm text-zinc-400">
-                    OpenRouter is the only AI provider. Choose the built-in free tier or your own key.
+                    One model, several free providers behind it. Choose the built-in free tier or your own key.
                   </p>
                 </div>
                 <LlmSettings />
@@ -537,7 +538,7 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
                     />
                   </div>
                   <h3 className="text-2xl font-bold text-zinc-100 ">EXELYN AI</h3>
-                  <p className="text-zinc-400 mt-2 font-medium">Version 1.0.0</p>
+                  <p className="text-zinc-400 mt-2 font-medium">Version {appVersion}</p>
                 </div>
                 
                 <div className="bg-zinc-950 rounded-xl border border-zinc-800 p-6 space-y-4">
