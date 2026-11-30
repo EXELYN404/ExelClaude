@@ -26,7 +26,7 @@ describe('gateway candidates', () => {
     const candidates = gatewayCandidates({ toolsOnly: true });
     const groqModels = candidates.filter((entry) => entry.layerKey === 'groq');
     expect(groqModels.length).toBeGreaterThan(1);
-    expect(candidates.length).toBeGreaterThanOrEqual(6);
+    expect(candidates.length).toBeGreaterThanOrEqual(4);
   });
 
   it('puts a vision-capable model first when the turn carries images', async () => {

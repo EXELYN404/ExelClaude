@@ -8,14 +8,7 @@
 
 export type BrainProfile = 'fast-chat' | 'code-specialist' | 'agent-architect';
 
-export type BrainLayerKey =
-  | 'kilo'
-  | 'cloudflare'
-  | 'mistral'
-  | 'github-models'
-  | 'groq'
-  | 'openrouter'
-  | 'gemini';
+export type BrainLayerKey = 'kilo' | 'github-models' | 'groq' | 'openrouter' | 'gemini';
 
 /**
  * Priority order per profile. Every profile keeps the full six-layer chain; only
@@ -23,9 +16,9 @@ export type BrainLayerKey =
  * next best one in milliseconds.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['groq', 'gemini', 'github-models', 'openrouter', 'cloudflare', 'kilo', 'mistral'],
-  'code-specialist': ['groq', 'kilo', 'gemini', 'cloudflare', 'openrouter', 'github-models', 'mistral'],
-  'agent-architect': ['groq', 'kilo', 'gemini', 'openrouter', 'cloudflare', 'github-models', 'mistral'],
+  'fast-chat': ['groq', 'gemini', 'github-models', 'openrouter', 'kilo'],
+  'code-specialist': ['groq', 'kilo', 'gemini', 'openrouter', 'github-models'],
+  'agent-architect': ['groq', 'kilo', 'gemini', 'openrouter', 'github-models'],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';

@@ -195,39 +195,6 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
     create: openAiCompatible('https://api.kilo.ai/api/openrouter', env('KILO_API_KEY'), 'kilo-auto/free'),
   },
   {
-    key: 'cloudflare',
-    supportsTools: false, // Workers AI returns tool calls as text, not tool_calls
-    supportsVision: true,
-    modelId: '@cf/meta/llama-3.2-11b-vision-instruct',
-    firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => hasSecret('CLOUDFLARE_ACCOUNT_ID') && hasSecret('CLOUDFLARE_API_TOKEN'),
-    create: openAiCompatible(
-      `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
-      env('CLOUDFLARE_API_TOKEN'),
-      '@cf/meta/llama-3.2-11b-vision-instruct',
-    ),
-  },
-  {
-    key: 'cloudflare',
-    supportsTools: false,
-    modelId: '@cf/qwen/qwen2.5-coder-32b-instruct',
-    firstTokenMs: FIRST_TOKEN_MS + 2_000,
-    isConfigured: () => hasSecret('CLOUDFLARE_ACCOUNT_ID') && hasSecret('CLOUDFLARE_API_TOKEN'),
-    create: openAiCompatible(
-      `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
-      env('CLOUDFLARE_API_TOKEN'),
-      '@cf/qwen/qwen2.5-coder-32b-instruct',
-    ),
-  },
-  {
-    key: 'mistral',
-    supportsTools: true,
-    modelId: 'codestral-latest',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => hasSecret('MISTRAL_API_KEY'),
-    create: openAiCompatible('https://api.mistral.ai/v1', env('MISTRAL_API_KEY'), 'codestral-latest'),
-  },
-  {
     key: 'github-models',
     supportsTools: true,
     supportsVision: true,

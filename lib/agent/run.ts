@@ -411,7 +411,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     // Free text models reject image parts outright, so without a vision-capable
     // upstream every attempt would fail with the same 400. Say what to fix.
-    if (hasImages && !candidates.some((candidate) => candidate.supportsVision)) {
+    if (wantsExelyn && hasImages && !candidates.some((candidate) => candidate.supportsVision)) {
       throw new Error(
         'EXELYN Auto-Free belum punya model yang bisa membaca gambar. ' +
           'Tambahkan GEMINI_API_KEY (gratis di aistudio.google.com) pada Environment, ' +
