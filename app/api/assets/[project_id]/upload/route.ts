@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { requireProjectAccess } from '@/lib/auth/guards';
 import { uploadProjectAsset } from '@/lib/services/assets';
+import { classifyAttachment } from '@/lib/attachments';
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 interface RouteContext {
   params: Promise<{ project_id: string }>;
@@ -18,12 +21,16 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (!(file instanceof File)) {
       return NextResponse.json({ success: false, error: 'File field is required' }, { status: 400 });
     }
-    if (!file.type.startsWith('image/')) {
-      return NextResponse.json({ success: false, error: 'File must be an image' }, { status: 400 });
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { success: false, error: 'File is larger than 10MB' },
+        { status: 413 },
+      );
     }
 
-    const originalName = file.name || 'image.png';
-    const extension = originalName.includes('.') ? `.${originalName.split('.').pop()}` : '.png';
+    const originalName = file.name || 'attachment';
+    const rawExtension = originalName.includes('.') ? originalName.split('.').pop() ?? '' : '';
+    const extension = /^[a-z0-9]{1,8}$/i.test(rawExtension) ? `.${rawExtension.toLowerCase()}` : '';
     const filename = `${randomUUID()}${extension}`;
 
     const uploaded = await uploadProjectAsset(
@@ -40,13 +47,15 @@ export async function POST(request: Request, { params }: RouteContext) {
       original_filename: originalName,
       public_url: uploaded.publicUrl,
       url: uploaded.publicUrl,
+      mime: file.type || 'application/octet-stream',
+      kind: classifyAttachment(originalName, file.type),
     });
   } catch (error) {
     console.error('[Assets Upload] Failed:', error);
     return NextResponse.json(
       {
         success: false,
-        error: 'Failed to upload image',
+        error: 'Failed to upload file',
         message: error instanceof Error ? error.message : 'Unknown error',
       },
       { status: 500 },

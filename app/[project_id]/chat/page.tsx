@@ -1940,14 +1940,16 @@ const persistProjectPreferences = useCallback(
     messageOverride?: string,
     externalImages?: any[],
     overrides?: { mode?: 'act' | 'chat'; model?: string },
+    externalAttachments?: any[],
   ) {
     let finalMessage = messageOverride || prompt;
     const imagesToUse = externalImages || uploadedImages;
+    const documentsToUse = externalAttachments ?? [];
     const effectiveMode = overrides?.mode ?? mode;
     const effectiveModel = overrides?.model ?? selectedModel;
 
-    if (!finalMessage.trim() && imagesToUse.length === 0) {
-      alert('Please enter a task description or upload an image.');
+    if (!finalMessage.trim() && imagesToUse.length === 0 && documentsToUse.length === 0) {
+      alert('Please enter a task description or upload a file.');
       return;
     }
 
@@ -2090,9 +2092,26 @@ const persistProjectPreferences = useCallback(
         }
       }
 
+      const processedAttachments = documentsToUse
+        .map((item) => {
+          const url =
+            (typeof item?.publicUrl === 'string' && item.publicUrl) ||
+            (typeof item?.public_url === 'string' && item.public_url) ||
+            '';
+          if (!/^https?:\/\//i.test(url)) return null;
+          return {
+            name: item.displayName || item.name || item.filename || 'Lampiran',
+            url,
+            mime: typeof item.mime === 'string' ? item.mime : '',
+            kind: 'document' as const,
+          };
+        })
+        .filter((item): item is { name: string; url: string; mime: string; kind: 'document' } => Boolean(item));
+
       const requestBody = {
         instruction: finalMessage,
         images: processedImages,
+        attachments: processedAttachments,
         isInitialPrompt: false,
         cliPreference: preferredCli,
         conversationId: conversationId || undefined,
@@ -3198,9 +3217,9 @@ const persistProjectPreferences = useCallback(
               <LiveActivityChip activity={agentActivity} visible />
               <div className="mt-1.5">
               <ChatInput
-                onSendMessage={(message, images) => {
-                  // Pass images to runAct
-                  runAct(message, images);
+                onSendMessage={(message, images, attachments) => {
+                  // Images go to the vision layer, documents are extracted server-side.
+                  runAct(message, images, undefined, attachments);
                 }}
                 onStop={handleStopGeneration}
                 isCancelling={isCancelling}

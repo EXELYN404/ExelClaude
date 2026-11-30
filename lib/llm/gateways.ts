@@ -17,6 +17,8 @@ export interface GatewayLayer {
   /** Internal only — never serialised to the client. */
   key: BrainLayerKey;
   supportsTools: boolean;
+  /** The upstream accepts image parts; turns with attachments start here. */
+  supportsVision?: boolean;
   /** Internal model id: diagnostics + dead-model skipping. */
   modelId: string;
   /** A layer that has not started answering by then is abandoned. */
@@ -74,6 +76,43 @@ export function recordGatewayFailure(layer: GatewayLayer): void {
   layerLatency.set(`${layer.key}:${layer.modelId}`, { ttftMs: FAILURE_PENALTY_MS, at: Date.now() });
 }
 
+/**
+ * A 429 is a timed door, not a broken upstream. Remember when it opens again so
+ * the next step skips the layer instead of paying for another rejection.
+ */
+const layerCooldown = new Map<string, number>();
+
+function readRetryAfterMs(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null;
+  const record = error as Record<string, unknown>;
+  const headers = record.responseHeaders as Record<string, string> | undefined;
+  const raw =
+    headers?.['retry-after'] ??
+    headers?.['x-ratelimit-reset-requests'] ??
+    headers?.['x-ratelimit-reset-tokens'];
+  if (!raw) return null;
+  const seconds = Number.parseFloat(String(raw).replace(/s$/, ''));
+  if (!Number.isFinite(seconds)) return null;
+  return Math.max(0, Math.min(seconds, 120)) * 1000;
+}
+
+export function recordGatewayRateLimit(layer: GatewayLayer, error: unknown): void {
+  const wait = readRetryAfterMs(error) ?? 20_000;
+  const key = `${layer.key}:${layer.modelId}`;
+  layerCooldown.set(key, Date.now() + Math.max(wait, 1_000));
+}
+
+export function layerCooldownMs(layer: GatewayLayer): number {
+  const until = layerCooldown.get(`${layer.key}:${layer.modelId}`);
+  if (!until) return 0;
+  const left = until - Date.now();
+  if (left <= 0) {
+    layerCooldown.delete(`${layer.key}:${layer.modelId}`);
+    return 0;
+  }
+  return left;
+}
+
 function latencyScore(layer: GatewayLayer): number {
   const entry = layerLatency.get(`${layer.key}:${layer.modelId}`);
   if (!entry) return UNMEASURED_SCORE;
@@ -101,6 +140,56 @@ const env = (name: string) => process.env[name]?.trim() ?? '';
 
 export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
+    key: 'groq',
+    supportsTools: true,
+    supportsVision: true,
+    modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible(
+      'https://api.groq.com/openai/v1',
+      env('GROQ_API_KEY'),
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+    ),
+  },
+  {
+    key: 'groq',
+    supportsTools: true,
+    modelId: env('GROQ_MODEL') || 'openai/gpt-oss-120b',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible(
+      'https://api.groq.com/openai/v1',
+      env('GROQ_API_KEY'),
+      env('GROQ_MODEL') || 'openai/gpt-oss-120b',
+    ),
+  },
+  {
+    key: 'groq',
+    supportsTools: true,
+    modelId: 'llama-3.3-70b-versatile',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'llama-3.3-70b-versatile'),
+  },
+  {
+    key: 'groq',
+    supportsTools: true,
+    modelId: 'qwen/qwen3-32b',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'qwen/qwen3-32b'),
+  },
+  {
+    // Same key, second model: the 20B answers while the 120B is rate limited.
+    key: 'groq',
+    supportsTools: true,
+    modelId: 'openai/gpt-oss-20b',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')),
+    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-20b'),
+  },
+  {
     key: 'kilo',
     supportsTools: true,
     modelId: 'kilo-auto/free',
@@ -111,6 +200,19 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
     key: 'cloudflare',
     supportsTools: false, // Workers AI returns tool calls as text, not tool_calls
+    supportsVision: true,
+    modelId: '@cf/meta/llama-3.2-11b-vision-instruct',
+    firstTokenMs: FIRST_TOKEN_MS + 2_000,
+    isConfigured: () => Boolean(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
+    create: openAiCompatible(
+      `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
+      env('CLOUDFLARE_API_TOKEN'),
+      '@cf/meta/llama-3.2-11b-vision-instruct',
+    ),
+  },
+  {
+    key: 'cloudflare',
+    supportsTools: false,
     modelId: '@cf/qwen/qwen2.5-coder-32b-instruct',
     firstTokenMs: FIRST_TOKEN_MS + 2_000,
     isConfigured: () => Boolean(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
@@ -131,31 +233,11 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
     key: 'github-models',
     supportsTools: true,
+    supportsVision: true,
     modelId: 'openai/gpt-4o-mini',
     firstTokenMs: FIRST_TOKEN_MS,
     isConfigured: () => Boolean(env('GITHUB_TOKEN')),
     create: openAiCompatible('https://models.github.ai/inference', env('GITHUB_TOKEN'), 'openai/gpt-4o-mini'),
-  },
-  {
-    key: 'groq',
-    supportsTools: true,
-    modelId: env('GROQ_MODEL') || 'openai/gpt-oss-120b',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
-    create: openAiCompatible(
-      'https://api.groq.com/openai/v1',
-      env('GROQ_API_KEY'),
-      env('GROQ_MODEL') || 'openai/gpt-oss-120b',
-    ),
-  },
-  {
-    // Same key, second model: the 20B answers while the 120B is rate limited.
-    key: 'groq',
-    supportsTools: true,
-    modelId: 'openai/gpt-oss-20b',
-    firstTokenMs: FIRST_TOKEN_MS,
-    isConfigured: () => Boolean(env('GROQ_API_KEY')),
-    create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-20b'),
   },
   {
     key: 'openrouter',
@@ -183,12 +265,19 @@ export const EXELYN_BUSY_MESSAGE =
  */
 export function gatewayLayersFor(
   profile: BrainProfile,
-  options: { toolsOnly?: boolean } = {},
+  options: { toolsOnly?: boolean; vision?: boolean } = {},
 ): GatewayLayer[] {
   const rank = new Map(BRAIN_PRIORITY[profile].map((key, index) => [key, index]));
   const ordered = GATEWAY_LAYERS.filter(
     (layer) => layer.isConfigured() && !isGatewayModelUnavailable(layer),
   ).sort((a, b) => {
+    // A layer that is still serving its 429 timeout is a known dead end.
+    const byCooldown = Number(layerCooldownMs(a) > 0) - Number(layerCooldownMs(b) > 0);
+    if (byCooldown !== 0) return byCooldown;
+    if (options.vision) {
+      const byVision = Number(!a.supportsVision) - Number(!b.supportsVision);
+      if (byVision !== 0) return byVision;
+    }
     const byLatency = latencyScore(a) - latencyScore(b);
     if (byLatency !== 0) return byLatency;
     return (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99);
@@ -217,6 +306,7 @@ export interface GatewayCandidate {
   contextLength: null;
   pricing: null;
   supportsTools: boolean;
+  supportsVision: boolean;
   /** Internal diagnostics / dead-model tracking; never sent to the client. */
   layerKey: BrainLayerKey;
   modelId: string;
@@ -226,10 +316,11 @@ export interface GatewayCandidate {
 }
 
 export function gatewayCandidates(
-  options: { toolsOnly?: boolean; profile?: BrainProfile } = {},
+  options: { toolsOnly?: boolean; profile?: BrainProfile; vision?: boolean } = {},
 ): GatewayCandidate[] {
   const layers = gatewayLayersFor(options.profile ?? 'agent-architect', {
     toolsOnly: options.toolsOnly ?? true,
+    vision: options.vision ?? false,
   });
   return layers.map((layer) => ({
     id: EXELYN_FREE_MODEL_ID,
@@ -237,6 +328,7 @@ export function gatewayCandidates(
     contextLength: null,
     pricing: null,
     supportsTools: layer.supportsTools,
+    supportsVision: Boolean(layer.supportsVision),
     layerKey: layer.key,
     modelId: layer.modelId,
     firstTokenMs: layer.firstTokenMs,

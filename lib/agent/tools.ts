@@ -42,6 +42,8 @@ export interface ToolCallbacks {
   }) => Promise<{ commitSha: string; branch: string; pullRequestUrl?: string }>;
   /** `true` once the user cancelled the run: no further tool may start. */
   isCancelled?: () => boolean;
+  /** Hands a workspace file to the user as a download card in the chat. */
+  deliverFile?: (input: { path: string; note?: string }) => Promise<string>;
   /** Creates a fresh repository, pushes the initial commit and links it. */
   createRepository?: (input: {
     name: string;
@@ -398,6 +400,21 @@ export function createAgentTools(
           }),
         }
       : {}),
+    send_file: tool({
+      description:
+        'Send a file from the project workspace to the user as a download in the chat. Use it when the ' +
+        'user asked for a document, report, image, archive or any deliverable — write the file first, then send it.',
+      inputSchema: zodSchema(
+        z.object({
+          path: z.string().describe('Workspace path of the file to send, e.g. "docs/laporan.md"'),
+          note: z.string().optional().describe('Short note shown next to the download'),
+        }),
+      ),
+      execute: wrap('send_file', async ({ path, note }) => {
+        if (!callbacks.deliverFile) throw new Error('File delivery is not available in this mode');
+        return callbacks.deliverFile({ path, note });
+      }),
+    }),
     finish: tool({
       description: 'Call this when the task is complete. Provide a short summary of what changed.',
       inputSchema: zodSchema(z.object({ summary: z.string() })),

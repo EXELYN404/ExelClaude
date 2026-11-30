@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleDashed,
   CircleDot,
+  Download,
   FilePlus2,
   FileText,
   FolderTree,
@@ -46,6 +47,8 @@ export interface AgentToolCardProps {
   metadata?: Record<string, unknown> | null;
   isExpanded?: boolean;
   onToggle?: (next: boolean) => void;
+  /** Needed to build a download link for files the agent sends. */
+  projectId?: string;
 }
 
 const STYLES: Record<string, { badge: string; icon: string }> = {
@@ -85,7 +88,7 @@ function ToolIcon({ name, className }: { name: string; className: string }) {
   }
 }
 
-export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, onToggle }: AgentToolCardProps) {
+export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, onToggle, projectId }: AgentToolCardProps) {
   const [uncontrolled, setUncontrolled] = useState(false);
   const expanded = typeof isExpanded === 'boolean' ? isExpanded : uncontrolled;
   const style = STYLES[toolName] ?? DEFAULT_STYLE;
@@ -190,6 +193,24 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
           )}
         </span>
       </button>
+
+      {toolName === 'send_file' && kind === 'result' && !isError && projectId && (
+        <div className="border-t border-zinc-800 px-2.5 py-2">
+          <a
+            href={`/api/projects/${projectId}/files/download?path=${encodeURIComponent(
+              String(input.path ?? ''),
+            )}`}
+            download
+            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-400/20"
+          >
+            <Download size={12} />
+            {String(input.path ?? '').split('/').pop() || 'Download'}
+          </a>
+          {typeof input.note === 'string' && input.note.trim() && (
+            <p className="mt-1 text-[11px] text-zinc-400">{input.note}</p>
+          )}
+        </div>
+      )}
 
       {expanded && (
         <div className="border-t border-zinc-800">

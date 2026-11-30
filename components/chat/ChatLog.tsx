@@ -3037,6 +3037,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                           return (
                             <AgentToolCard
                               toolName={toolName}
+                              projectId={message.projectId}
                               kind={message.messageType === 'tool_result' ? 'result' : 'use'}
                               content={(() => {
                                 const rawOutput = (messageMetadata as Record<string, unknown> | null)?.output;

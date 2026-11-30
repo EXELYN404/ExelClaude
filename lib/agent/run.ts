@@ -7,7 +7,6 @@ import { buildLanguageModel } from '@/lib/llm/model';
 import { resolveUserLlmConfig } from '@/lib/services/settings';
 import { recordUsageEvent } from '@/lib/services/usage';
 import {
-  backoffForAttempt,
   decideRotation,
   recordModelRequest,
   recordModelResult,
@@ -49,10 +48,12 @@ import {
   markGatewayModelUnavailable,
   recordGatewayFailure,
   recordGatewayLatency,
+  recordGatewayRateLimit,
   neutralizeGatewayError,
   type GatewayLayer,
 } from '@/lib/llm/gateways';
 import { buildRepoMap, readProjectMemory } from './context';
+import { buildUserContent, type UserContentAttachment } from '@/lib/attachments/shared';
 import type { BrainProfile } from '@/lib/llm/task-intent';
 import type { LanguageModel } from 'ai';
 
@@ -93,6 +94,8 @@ export interface AgentImage {
   name?: string;
 }
 
+export type AgentAttachment = UserContentAttachment;
+
 export interface RunAgentOptions {
   userId: string;
   projectId: string;
@@ -103,6 +106,7 @@ export interface RunAgentOptions {
   requestedModel?: string | null;
   workspace: Workspace;
   images?: AgentImage[];
+  attachments?: AgentAttachment[];
   /** `agent` gets the full toolset; `chat` is a plain conversation. */
   mode?: 'agent' | 'chat';
   /** Task-aware brain order for the branded model; defaults to agent-architect. */
@@ -139,17 +143,6 @@ function describeToolCall(name: string, input: unknown): string {
     default:
       return `Called ${name}`;
   }
-}
-
-function buildUserContent(instruction: string, images: AgentImage[] | undefined) {
-  if (!images || images.length === 0) return instruction;
-
-  const parts: Array<Record<string, unknown>> = [{ type: 'text', text: instruction }];
-  for (const image of images) {
-    if (!/^https?:\/\//i.test(image.url)) continue;
-    parts.push({ type: 'image', image: new URL(image.url) });
-  }
-  return parts.length > 1 ? parts : instruction;
 }
 
 async function loadConversationHistory(
@@ -256,6 +249,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     requestedModel,
     workspace,
     images,
+    attachments,
     mode = 'agent',
     brainProfile = 'agent-architect',
   } = options;
@@ -348,7 +342,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // A layer that cannot emit native tool calls cannot drive the agent: it
     // answers in prose or leaks the call as JSON text. Leave it out of agent
     // turns entirely and keep it for chat, where prose is the point.
-    const gatewayChain = gatewayCandidates({ toolsOnly: !isChatMode, profile: brainProfile }).filter(
+    const hasImages =
+      (images?.length ?? 0) > 0 || (attachments ?? []).some((item) => item.kind === 'image');
+    const gatewayChain = gatewayCandidates({
+      toolsOnly: !isChatMode,
+      profile: brainProfile,
+      vision: hasImages,
+    }).filter(
       (candidate) => isChatMode || candidate.supportsTools,
     );
     // The branded model is served by the gateway chain alone: appending the
@@ -387,13 +387,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const history = await historyPromise;
     const modelMessages = [
       ...history.map((message) => ({ role: message.role, content: message.content })),
-      { role: 'user' as const, content: buildUserContent(instruction, images) },
+      { role: 'user' as const, content: buildUserContent(instruction, images, attachments) },
     ] as never;
 
     const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);
     // One memo per turn: a rotated attempt must not re-read what the previous
     // one already read.
     const turnToolMemo: ToolMemo = new Map();
+    // Files the agent handed to the user during this turn.
+    const deliveredFiles: Array<{ name: string; path: string; note: string | null }> = [];
     let failureReason: string | null = null;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       if (cancelled) throw new RunCancelledError();
@@ -476,6 +478,18 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
         isCancelled: () => cancelled,
+        deliverFile: async ({ path, note }) => {
+          const normalized = path.trim().replace(/^\/+/, '');
+          if (!normalized) throw new Error('path is required');
+          if (!(await workspace.exists(normalized))) {
+            throw new Error(`File not found in the project: ${normalized}`);
+          }
+          const name = normalized.split('/').pop() || normalized;
+          if (!deliveredFiles.some((file) => file.path === normalized)) {
+            deliveredFiles.push({ name, path: normalized, note: note?.trim() || null });
+          }
+          return `Sent ${name} to the user as a download.`;
+        },
         runCommand: async (command) => {
           publishStatus(projectId, requestId, 'running', `$ ${command}`);
           const result = await requestCommandRun({ projectId, requestId, command });
@@ -622,7 +636,6 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         const didWork = text.trim().length > 0 || productiveToolCount > 0;
         if (!didWork && attemptIndex < maxAttempts - 1) {
           recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
-          publishStatus(projectId, requestId, 'running', 'Model took no action, trying the next one…');
           lastError = new Error('Model took no action');
           continue;
         }
@@ -645,6 +658,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         if (candidate.layer) {
           markGatewayModelUnavailable(candidate.layer, error);
           recordGatewayFailure(candidate.layer);
+          if (isQuotaExhausted(error)) recordGatewayRateLimit(candidate.layer, error);
         }
         console.log(
           `[Agent] fail provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
@@ -692,11 +706,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
                   : 'Every available free model failed. Please retry in a moment.';
           break;
         }
-        publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');
-        // Chat rotates instantly; agent turns give the next upstream a moment.
-        await new Promise((resolve) =>
-          setTimeout(resolve, isChatMode ? 0 : backoffForAttempt(attemptIndex)),
-        );
+        // Rotation is invisible: the user asked one question and gets one answer.
+        // Waiting here only added seconds before an upstream that was going to
+        // answer anyway.
         text = '';
         publishedChars = 0;
       }
@@ -750,6 +762,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           provider: 'openrouter',
           model: resolvedModelId,
           durationMs: Date.now() - startedAt,
+          ...(deliveredFiles.length > 0 ? { files: deliveredFiles } : {}),
         },
       }),
     });

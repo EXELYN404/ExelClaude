@@ -1,10 +1,15 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X, Sparkles } from 'lucide-react';
+import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X, Sparkles, FileText, Loader2 } from 'lucide-react';
 import { ModelSelector } from '@/components/ui/ModelSelector';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const DOCUMENT_PATTERN =
+  /\.(pdf|txt|md|markdown|csv|tsv|json|jsonc|ya?ml|toml|ini|log|xml|html?|css|scss|js|jsx|ts|tsx|mjs|cjs|py|rb|go|rs|java|kt|swift|php|sh|sql|graphql|gql|vue|svelte)$/i;
+const DOCUMENT_MIME = /^(text\/|application\/(json|xml|pdf|x-yaml|yaml|sql|graphql|toml))/i;
 
 interface UploadedImage {
   id: string;
@@ -12,7 +17,11 @@ interface UploadedImage {
   path: string;
   url: string;
   assetUrl?: string;
-   publicUrl?: string;
+  publicUrl?: string;
+  kind?: 'image' | 'document';
+  mime?: string;
+  size?: number;
+  displayName?: string;
 }
 
 interface ModelPickerOption {
@@ -39,7 +48,7 @@ export interface SelectedPreviewElement {
 }
 
 interface ChatInputProps {
-  onSendMessage: (message: string, images?: UploadedImage[]) => void;
+  onSendMessage: (message: string, images?: UploadedImage[], attachments?: UploadedImage[]) => void;
   onStop?: () => void;
   /** The stop request is in flight: the work is ending, not cancelled yet. */
   isCancelling?: boolean;
@@ -97,7 +106,7 @@ export default function ChatInput({
   const promptHistoryRef = useRef<string[]>([]);
   const historyIndexRef = useRef<number>(-1);
   const draftBeforeHistoryRef = useRef<string>('');
-  const supportsImageUpload = preferredCli !== 'cursor' && preferredCli !== 'qwen' && preferredCli !== 'glm';
+  const supportsImageUpload = true;
   const showThinkingToggle = preferredCli === 'claude' && typeof onThinkingModeChange === 'function';
 
   const modelOptionsForCli = useMemo(
@@ -129,6 +138,8 @@ export default function ChatInput({
       return;
     }
 
+    const documentAttachments = uploadedImages.filter((item) => item.kind === 'document');
+
     // Set both state and ref locks immediately
     setIsSubmitting(true);
     submissionLockRef.current = true;
@@ -144,8 +155,14 @@ export default function ChatInput({
       }
       historyIndexRef.current = -1;
       draftBeforeHistoryRef.current = '';
-      // Send message and images separately - unified_manager will add image references
-      onSendMessage(trimmedMessage, uploadedImages);
+      // Images and documents travel separately so the server can route vision
+      // turns and text extraction independently.
+      const imageAttachments = uploadedImages.filter((item) => item.kind !== 'document');
+      onSendMessage(
+        trimmedMessage,
+        imageAttachments,
+        documentAttachments.length > 0 ? documentAttachments : undefined,
+      );
       setMessage('');
       setUploadedImages([]);
       if (textareaRef.current) {
@@ -281,12 +298,6 @@ export default function ChatInput({
       return;
     }
 
-    if (!supportsImageUpload) {
-      console.error('❌ Current CLI does not support image upload:', preferredCli);
-      alert(`Only Claude CLI supports image uploads.\nCurrent CLI: ${preferredCli}\nSwitch to Claude CLI.`);
-      return;
-    }
-
     console.log('📸 Starting image upload process:', {
       projectId,
       cli: preferredCli,
@@ -299,13 +310,18 @@ export default function ChatInput({
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
 
-        // Check if file is an image
-        if (!file.type.startsWith('image/')) {
-          console.warn(`⚠️ Skipping non-image file: ${file.name}, type: ${file.type}`);
+        const isImage = file.type.startsWith('image/');
+        const isDocument = DOCUMENT_PATTERN.test(file.name) || DOCUMENT_MIME.test(file.type);
+        if (!isImage && !isDocument) {
+          alert(`Format file belum didukung: ${file.name}`);
+          continue;
+        }
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          alert(`File terlalu besar (maks 10MB): ${file.name}`);
           continue;
         }
 
-        console.log(`📸 Uploading image ${i + 1}/${files.length}:`, file.name);
+        console.log(`📎 Uploading file ${i + 1}/${files.length}:`, file.name);
 
         const formData = new FormData();
         formData.append('file', file);
@@ -328,10 +344,14 @@ export default function ChatInput({
         const newImage: UploadedImage = {
           id: crypto.randomUUID(),
           filename: result.filename,
-          path: result.absolute_path,
+          path: result.absolute_path ?? result.path,
           url: imageUrl,
           assetUrl: `/api/assets/${projectId}/${result.filename}`,
-          publicUrl: typeof result.public_url === 'string' ? result.public_url : undefined
+          publicUrl: typeof result.public_url === 'string' ? result.public_url : undefined,
+          kind: isImage ? 'image' : 'document',
+          mime: typeof result.mime === 'string' ? result.mime : file.type,
+          size: file.size,
+          displayName: typeof result.original_filename === 'string' ? result.original_filename : file.name,
         };
 
         console.log('📸 Created UploadedImage object:', newImage);
@@ -351,8 +371,8 @@ export default function ChatInput({
         });
       }
     } catch (error) {
-      console.error('❌ Image upload failed:', error);
-      alert('Image upload failed. Please try again.');
+      console.error('❌ Upload failed:', error);
+      alert('Upload gagal. Coba lagi.');
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) {
@@ -587,15 +607,19 @@ export default function ChatInput({
               <button
                 type="button"
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
-                title="Attach images"
+                title="Lampirkan gambar atau file (PDF, CSV, kode, teks)"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading || disabled}
               >
-                <ImageIcon className="h-3.5 w-3.5" />
+                {isUploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ImageIcon className="h-3.5 w-3.5" />
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.html,.css,.js,.jsx,.ts,.tsx,.py,.sql,.xml"
                   multiple
                   onChange={handleImageUpload}
                   disabled={isUploading || disabled}
@@ -672,38 +696,43 @@ export default function ChatInput({
         </div>
       </div>
 
-      {/* Uploaded Images Preview */}
+      {/* Attachments preview */}
       {uploadedImages.length > 0 && (
         <div className="px-4 pb-3">
           <div className="flex flex-wrap gap-2">
-            {uploadedImages.map((image, index) => (
+            {uploadedImages.map((image) => (
               <div key={image.id} className="relative group">
-                <div className="w-16 h-16 bg-[#09090B]/80 rounded-lg overflow-hidden border border-white/10">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image.url}
-                    alt={image.filename}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                {image.kind === 'document' ? (
+                  <div className="flex h-16 max-w-[220px] items-center gap-2 rounded-lg border border-white/10 bg-[#09090B]/80 px-2.5">
+                    <FileText className="h-5 w-5 shrink-0 text-zinc-400" />
+                    <div className="min-w-0">
+                      <div className="truncate text-xs text-zinc-200">{image.displayName ?? image.filename}</div>
+                      <div className="text-[10px] text-zinc-500">
+                        {image.size ? `${Math.max(1, Math.round(image.size / 1024))} KB` : 'file'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 bg-[#09090B]/80 rounded-lg overflow-hidden border border-white/10">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={image.url} alt={image.displayName ?? image.filename} className="w-full h-full object-cover" />
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => removeImage(image.id)}
                   className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Remove image"
+                  title="Remove attachment"
                 >
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
                 </button>
-                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs px-1 py-0.5 rounded-b-lg truncate">
-                  {image.filename}
-                </div>
               </div>
             ))}
           </div>
           <div className="mt-2 text-xs text-zinc-400">
-            {uploadedImages.length} image{uploadedImages.length > 1 ? 's' : ''} uploaded • Ready to send
+            {uploadedImages.length} lampiran siap dikirim
           </div>
         </div>
       )}

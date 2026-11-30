@@ -18,7 +18,8 @@ import { serializeMessage } from '@/lib/serializers/chat';
 import { upsertUserRequest, markUserRequestAsProcessing } from '@/lib/services/user-requests';
 import { seedWorkspace } from '@/lib/workspace/memory';
 import { createWorkspace } from '@/lib/workspace';
-import { runAgent } from '@/lib/agent/run';
+import { runAgent, type AgentAttachment } from '@/lib/agent/run';
+import { classifyAttachment, readAttachmentText } from '@/lib/attachments';
 import { BRAIN_PROFILE_HEADER, detectTaskIntent } from '@/lib/llm/task-intent';
 import { uploadProjectAsset } from '@/lib/services/assets';
 import { prisma } from '@/lib/db/client';
@@ -106,6 +107,44 @@ async function normalizeImages(
   return images;
 }
 
+interface RawAttachment {
+  name?: unknown;
+  url?: unknown;
+  publicUrl?: unknown;
+  public_url?: unknown;
+  mime?: unknown;
+  type?: unknown;
+}
+
+/**
+ * Files the user attached besides images. Text is extracted here so the model
+ * receives content, not a link it cannot open.
+ */
+async function normalizeAttachments(rawAttachments: unknown[]): Promise<AgentAttachment[]> {
+  const resolved = rawAttachments
+    .filter((raw): raw is RawAttachment => Boolean(raw) && typeof raw === 'object')
+    .map((raw, index) => {
+      const url =
+        coerceString(raw.publicUrl) ?? coerceString(raw.public_url) ?? coerceString(raw.url);
+      if (!url || !/^https?:\/\//i.test(url)) return null;
+      const name = coerceString(raw.name) ?? `Lampiran ${index + 1}`;
+      const mime = coerceString(raw.mime) ?? coerceString(raw.type) ?? '';
+      return { name, url, mime, kind: classifyAttachment(name, mime) };
+    })
+    .filter((item): item is { name: string; url: string; mime: string; kind: 'image' | 'document' } =>
+      Boolean(item),
+    )
+    .slice(0, 6);
+
+  return Promise.all(
+    resolved.map(async (item) => {
+      if (item.kind === 'image') return item;
+      const text = await readAttachmentText(item.url, item.name, item.mime);
+      return text ? { ...item, text } : item;
+    }),
+  );
+}
+
 export async function POST(request: NextRequest, { params }: RouteContext) {
   const routeStartedAt = Date.now();
   const mark = (label: string) =>
@@ -129,7 +168,13 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     const rawImages = Array.isArray(body.images) ? body.images : [];
-    const images = await normalizeImages(project_id, rawImages);
+    const rawAttachments = Array.isArray((body as Record<string, unknown>).attachments)
+      ? ((body as Record<string, unknown>).attachments as unknown[])
+      : [];
+    const [images, attachments] = await Promise.all([
+      normalizeImages(project_id, rawImages),
+      normalizeAttachments(rawAttachments),
+    ]);
 
     // OpenRouter is the only provider. Legacy profile ids are ignored.
     const cliPreference = 'openrouter';
@@ -271,6 +316,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       requestedModel: selectedModel,
       workspace,
       images,
+      attachments,
       brainProfile,
     })
       .catch(async (error) => {
