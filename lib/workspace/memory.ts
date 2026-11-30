@@ -44,6 +44,15 @@ export class MemoryWorkspace implements Workspace {
     });
   }
 
+  async paths(): Promise<string[]> {
+    const files = await prisma.projectFile.findMany({
+      where: { projectId: this.projectId },
+      select: { path: true },
+      orderBy: { path: 'asc' },
+    });
+    return files.map((file) => file.path);
+  }
+
   async read(path: string): Promise<string> {
     const normalized = normalizeWorkspacePath(path);
     const file = await prisma.projectFile.findUnique({

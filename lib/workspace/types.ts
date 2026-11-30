@@ -20,6 +20,8 @@ export type WorkspaceProvider = 'memory' | 'github';
 export interface Workspace {
   readonly provider: WorkspaceProvider;
   list(dir?: string): Promise<FileEntry[]>;
+  /** Every file path in one shot; avoids a query per directory for repo maps. */
+  paths?(): Promise<string[]>;
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
   remove(path: string): Promise<void>;

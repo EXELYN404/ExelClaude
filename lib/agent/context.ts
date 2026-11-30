@@ -62,7 +62,10 @@ async function listAllFiles(workspace: Workspace, dir = '', out: string[] = []):
  * characters so it can ride along in every agent system prompt.
  */
 export async function buildRepoMap(workspace: Workspace): Promise<string> {
-  const files = await listAllFiles(workspace);
+  const all = workspace.paths ? await workspace.paths().catch(() => null) : null;
+  const files = (all ?? (await listAllFiles(workspace)))
+    .filter((path) => !IGNORED_PATH.test(path) && INDEXED_EXTENSIONS.test(path))
+    .slice(0, MAX_INDEXED_FILES);
   if (files.length === 0) return '';
 
   const lines: string[] = [];
