@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { Workspace } from '@/lib/workspace';
 import { normalizeWorkspacePath } from '@/lib/workspace/memory';
 import { describeApproval } from '@/lib/chat/approvals';
+import { closestSnippet, findEditMatch, reindentReplacement } from './edit-match';
+import { PROJECT_MEMORY_FILE } from './context';
 import { isRiskyCommand } from '@/lib/chat/commands';
 
 const MAX_FILE_BYTES = 400_000;
@@ -154,12 +156,14 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
     }),
     edit_file: tool({
       description:
-        'Replace one exact snippet in an existing file. oldCode must appear verbatim in the file; ' +
-        'read the file first if you are unsure. Use write_file when you are replacing the whole file.',
+        'Replace one snippet in an existing file. Matching falls back to whitespace-insensitive ' +
+        'line matching when the exact text is not present, so indentation drift is tolerated. ' +
+        'Use write_file when you are replacing the whole file. Independent edits can be issued ' +
+        'in the same step: several edit_file / write_file calls run in parallel.',
       inputSchema: zodSchema(
         z.object({
           path: z.string().describe('File path relative to the project root'),
-          oldCode: z.string().describe('Exact snippet to replace, including indentation'),
+          oldCode: z.string().describe('Snippet to replace; copied verbatim when possible'),
           newCode: z.string().describe('Replacement snippet'),
         }),
       ),
@@ -169,16 +173,22 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
         if (!oldCode) throw new Error('oldCode must not be empty');
 
         const content = await workspace.read(normalized);
-        const occurrences = content.split(oldCode).length - 1;
-        if (occurrences === 0) {
-          return `ERROR: oldCode was not found in ${normalized}. Read the file again and copy the exact snippet, or use write_file.`;
-        }
-        if (occurrences > 1) {
-          return `ERROR: oldCode appears ${occurrences} times in ${normalized}. Include more surrounding lines so the match is unique.`;
+        const match = findEditMatch(content, oldCode);
+
+        if (!match) {
+          const snippet = closestSnippet(content, oldCode);
+          const hint = snippet
+            ? `Closest region in the file:\n${snippet}\nCopy one of those lines exactly, or use write_file.`
+            : 'Read the file again and copy the exact snippet, or use write_file.';
+          return `ERROR: oldCode was not found in ${normalized}. ${hint}`;
         }
 
-        await workspace.write(normalized, content.replace(oldCode, newCode));
-        return `Edited ${normalized} (${oldCode.split('\n').length} line(s) replaced)`;
+        const replacement =
+          match.kind === 'exact' ? newCode : reindentReplacement(match.matched, newCode);
+        const updated = `${content.slice(0, match.start)}${replacement}${content.slice(match.end)}`;
+        await workspace.write(normalized, updated);
+        const how = match.kind === 'exact' ? 'exact match' : 'fuzzy whitespace match';
+        return `Edited ${normalized} (${match.matched.split('\n').length} line(s) replaced, ${how})`;
       }),
     }),
     search_files: tool({
@@ -263,6 +273,24 @@ export function createAgentTools(workspace: Workspace, callbacks: ToolCallbacks 
         await callbacks.onTodoUpdate?.(tasks);
         const done = tasks.filter((task) => task.status === 'completed').length;
         return `Todo updated: ${done}/${tasks.length} completed.`;
+      }),
+    }),
+    update_project_memory: tool({
+      description:
+        `Rewrite ${PROJECT_MEMORY_FILE}, the project's persistent memory. Record architecture decisions, ` +
+        'the design palette, libraries in use and project rules. It is injected into your system prompt on ' +
+        'every turn, so keep it short, factual and up to date. Read it first when it already exists.',
+      inputSchema: zodSchema(
+        z.object({
+          content: z
+            .string()
+            .describe('Full markdown content for EXELYN.md (complete file, not a diff)'),
+        }),
+      ),
+      execute: wrap('update_project_memory', async ({ content }) => {
+        if (!content.trim()) throw new Error('content must not be empty');
+        await workspace.write(PROJECT_MEMORY_FILE, content.trimEnd().concat('\n'));
+        return `Updated ${PROJECT_MEMORY_FILE} (${Buffer.byteLength(content, 'utf8')} bytes)`;
       }),
     }),
     finish: tool({

@@ -17,8 +17,32 @@ export interface GatewayLayer {
   /** Internal only — never serialised to the client. */
   key: BrainLayerKey;
   supportsTools: boolean;
+  /** Internal model id: diagnostics + dead-model skipping. */
+  modelId: string;
+  /** A layer that has not started answering by then is abandoned. */
+  firstTokenMs: number;
   isConfigured: () => boolean;
   create: () => LanguageModel;
+}
+
+/** Fast chat must never wait long for a stalled upstream. */
+const FIRST_TOKEN_MS = Number(process.env.GATEWAY_FIRST_TOKEN_MS ?? 6_000);
+
+/**
+ * Models an upstream reported as gone (404 / model_not_found). Skipped for the
+ * life of the process so a disabled model costs one probe, not one probe per turn.
+ */
+const unavailableModels = new Set<string>();
+
+export function isGatewayModelUnavailable(layer: GatewayLayer): boolean {
+  return unavailableModels.has(`${layer.key}:${layer.modelId}`);
+}
+
+export function markGatewayModelUnavailable(layer: GatewayLayer, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (/404|model_not_found|model not found|does not exist|decommission|invalid model/i.test(message)) {
+    unavailableModels.add(`${layer.key}:${layer.modelId}`);
+  }
 }
 
 function openAiCompatible(
@@ -42,12 +66,16 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
     key: 'kilo',
     supportsTools: true,
+    modelId: 'kilo-auto/free',
+    firstTokenMs: FIRST_TOKEN_MS + 2_000,
     isConfigured: () => Boolean(env('KILO_API_KEY')),
     create: openAiCompatible('https://api.kilo.ai/api/openrouter', env('KILO_API_KEY'), 'kilo-auto/free'),
   },
   {
     key: 'cloudflare',
     supportsTools: false, // Workers AI returns tool calls as text, not tool_calls
+    modelId: '@cf/qwen/qwen2.5-coder-32b-instruct',
+    firstTokenMs: FIRST_TOKEN_MS + 2_000,
     isConfigured: () => Boolean(env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')),
     create: openAiCompatible(
       `https://api.cloudflare.com/client/v4/accounts/${env('CLOUDFLARE_ACCOUNT_ID')}/ai/v1`,
@@ -58,26 +86,46 @@ export const GATEWAY_LAYERS: GatewayLayer[] = [
   {
     key: 'mistral',
     supportsTools: true,
+    modelId: 'codestral-latest',
+    firstTokenMs: FIRST_TOKEN_MS,
     isConfigured: () => Boolean(env('MISTRAL_API_KEY')),
     create: openAiCompatible('https://api.mistral.ai/v1', env('MISTRAL_API_KEY'), 'codestral-latest'),
   },
   {
     key: 'github-models',
     supportsTools: true,
+    modelId: 'openai/gpt-4o-mini',
+    firstTokenMs: FIRST_TOKEN_MS,
     isConfigured: () => Boolean(env('GITHUB_TOKEN')),
     create: openAiCompatible('https://models.github.ai/inference', env('GITHUB_TOKEN'), 'openai/gpt-4o-mini'),
   },
   {
     key: 'groq',
     supportsTools: true,
+    modelId: env('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+    firstTokenMs: FIRST_TOKEN_MS,
     isConfigured: () => Boolean(env('GROQ_API_KEY')),
-    // llama-3.3-70b-versatile is not enabled on this account; gpt-oss-120b is,
-    // and it emits native tool calls.
+    create: openAiCompatible(
+      'https://api.groq.com/openai/v1',
+      env('GROQ_API_KEY'),
+      env('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+    ),
+  },
+  {
+    // Same key, second model: gpt-oss-120b stays available when the 70B is not
+    // enabled on the account. Marked unavailable on 404 so it costs one probe.
+    key: 'groq',
+    supportsTools: true,
+    modelId: 'openai/gpt-oss-120b',
+    firstTokenMs: FIRST_TOKEN_MS,
+    isConfigured: () => Boolean(env('GROQ_API_KEY')) && !env('GROQ_MODEL'),
     create: openAiCompatible('https://api.groq.com/openai/v1', env('GROQ_API_KEY'), 'openai/gpt-oss-120b'),
   },
   {
     key: 'openrouter',
     supportsTools: true,
+    modelId: 'openrouter/free',
+    firstTokenMs: FIRST_TOKEN_MS + 1_000,
     isConfigured: () => Boolean(env('OPENROUTER_API_KEY')),
     create: openAiCompatible('https://openrouter.ai/api/v1', env('OPENROUTER_API_KEY'), 'openrouter/free', {
       'HTTP-Referer': env('NEXT_PUBLIC_APP_URL') || 'https://exelyn.ai',
@@ -102,7 +150,9 @@ export function gatewayLayersFor(
   options: { toolsOnly?: boolean } = {},
 ): GatewayLayer[] {
   const rank = new Map(BRAIN_PRIORITY[profile].map((key, index) => [key, index]));
-  const ordered = GATEWAY_LAYERS.filter((layer) => layer.isConfigured()).sort(
+  const ordered = GATEWAY_LAYERS.filter(
+    (layer) => layer.isConfigured() && !isGatewayModelUnavailable(layer),
+  ).sort(
     (a, b) => (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99),
   );
   if (!options.toolsOnly) return ordered;
@@ -123,16 +173,23 @@ export function hasAnyGateway(): boolean {
   return configuredGatewayLayers().length > 0;
 }
 
-export function gatewayCandidates(
-  options: { toolsOnly?: boolean; profile?: BrainProfile } = {},
-): Array<{
+export interface GatewayCandidate {
   id: string;
   name: string;
   contextLength: null;
   pricing: null;
   supportsTools: boolean;
+  /** Internal diagnostics / dead-model tracking; never sent to the client. */
+  layerKey: BrainLayerKey;
+  modelId: string;
+  firstTokenMs: number;
+  layer: GatewayLayer;
   createModel: () => LanguageModel;
-}> {
+}
+
+export function gatewayCandidates(
+  options: { toolsOnly?: boolean; profile?: BrainProfile } = {},
+): GatewayCandidate[] {
   const layers = gatewayLayersFor(options.profile ?? 'agent-architect', {
     toolsOnly: options.toolsOnly ?? true,
   });
@@ -142,7 +199,11 @@ export function gatewayCandidates(
     contextLength: null,
     pricing: null,
     supportsTools: layer.supportsTools,
+    layerKey: layer.key,
+    modelId: layer.modelId,
+    firstTokenMs: layer.firstTokenMs,
     createModel: layer.create,
+    layer,
   }));
 }
 

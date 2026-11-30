@@ -36,6 +36,12 @@ function requireString(value: unknown, field: string): string {
 
 const ACTIONS: Record<string, ActionRoute> = {
   health: { path: '/api/health', projectScoped: false, timeoutMs: 8_000 },
+  repo_map: {
+    path: '/api/repo_map',
+    projectScoped: true,
+    timeoutMs: 20_000,
+    body: (_payload, projectId) => ({ project_id: projectId }),
+  },
   list_files: {
     path: '/api/files/list',
     projectScoped: true,

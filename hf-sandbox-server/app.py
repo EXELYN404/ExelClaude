@@ -301,6 +301,191 @@ def start_preview(project_id: str, force: bool = False) -> PreviewState:
     return preview
 
 
+
+# --------------------------------------------------------------------------- #
+# Snippet matching, syntax checks and repo map
+# --------------------------------------------------------------------------- #
+def _normalize_line(line: str) -> str:
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def _line_spans(content: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    cursor = 0
+    for text in content.split("\n"):
+        spans.append((cursor, cursor + len(text), text))
+        cursor += len(text) + 1
+    return spans
+
+
+def find_edit_match(content: str, old_text: str) -> tuple[int, int, str, str] | None:
+    """Exact match first, then whitespace/indentation-insensitive line matching."""
+    if not old_text:
+        return None
+    index = content.find(old_text)
+    if index != -1 and content.find(old_text, index + 1) == -1:
+        return index, index + len(old_text), old_text, "exact"
+
+    target = [line for line in (_normalize_line(item) for item in old_text.split("\n")) if line]
+    if not target:
+        return None
+
+    spans = _line_spans(content)
+    normalized = [_normalize_line(text) for _, _, text in spans]
+    match: tuple[int, int, str, str] | None = None
+    for start, line in enumerate(normalized):
+        if line != target[0]:
+            continue
+        wanted = 0
+        cursor = start
+        last_end = spans[start][1]
+        while wanted < len(target) and cursor < len(normalized):
+            current = normalized[cursor]
+            if not current:
+                cursor += 1
+                continue
+            if current != target[wanted]:
+                break
+            last_end = spans[cursor][1]
+            wanted += 1
+            cursor += 1
+        if wanted != len(target):
+            continue
+        if match is not None:
+            return None
+        start_offset = spans[start][0]
+        match = (start_offset, last_end, content[start_offset:last_end], "fuzzy")
+    return match
+
+
+def reindent(matched: str, replacement: str) -> str:
+    anchor = re.match(r"[ \t]*", matched).group(0)
+    if not anchor or re.match(r"[ \t]", replacement):
+        return replacement
+    return "\n".join(
+        line if not line.strip() else f"{anchor}{line}" for line in replacement.split("\n")
+    )
+
+
+def closest_snippet(content: str, old_text: str, context: int = 3) -> str | None:
+    wanted = next((line for line in (_normalize_line(item) for item in old_text.split("\n")) if len(line) > 3), None)
+    if not wanted:
+        return None
+    wanted_tokens = {token for token in re.split(r"[^A-Za-z0-9_$]+", wanted) if len(token) > 2}
+    spans = _line_spans(content)
+    best_index = -1
+    best_score = 0
+    for index, (_, _, text) in enumerate(spans):
+        tokens = [token for token in re.split(r"[^A-Za-z0-9_$]+", _normalize_line(text)) if token]
+        if not tokens:
+            continue
+        score = sum(1 for token in tokens if token in wanted_tokens)
+        if score > best_score:
+            best_score = score
+            best_index = index
+    if best_index == -1 or best_score == 0:
+        return None
+    start = max(0, best_index - context)
+    end = min(len(spans), best_index + context + 1)
+    return "\n".join(f"{start + offset + 1}: {spans[start + offset][2]}" for offset in range(end - start))
+
+
+CHECKABLE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+
+
+def syntax_check(path: Path, workspace_root: Path) -> str:
+    """Fast post-write guardrail: never blocks for more than a few seconds."""
+    if path.suffix.lower() not in CHECKABLE_SUFFIXES:
+        return ""
+
+    esbuild = workspace_root / "node_modules" / ".bin" / "esbuild"
+    commands: list[list[str]] = []
+    if esbuild.exists():
+        loader = "tsx" if path.suffix.lower() in {".ts", ".tsx"} else "jsx" if path.suffix.lower() == ".jsx" else "js"
+        commands.append([str(esbuild), str(path), f"--loader={loader}", "--log-level=error", "--outfile=/dev/null"])
+    if path.suffix.lower() in {".js", ".mjs", ".cjs"}:
+        commands.append(["node", "--check", str(path)])
+    tsc = workspace_root / "node_modules" / ".bin" / "tsc"
+    if tsc.exists() and (workspace_root / "tsconfig.json").exists():
+        commands.append([str(tsc), "--noEmit", "--pretty", "false", "--skipLibCheck"])
+
+    for command in commands:
+        try:
+            completed = subprocess.run(
+                command,
+                cwd=str(workspace_root),
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        output = (completed.stdout or "") + (completed.stderr or "")
+        if completed.returncode == 0:
+            return "Syntax/Type Check: OK"
+        lines = [line for line in output.splitlines() if line.strip()][:8]
+        if lines:
+            return "Syntax/Type Check: FAILED\n" + "\n".join(lines)
+    return ""
+
+
+REPO_MAP_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".css", ".json"}
+REPO_MAP_IGNORED = {"node_modules", ".next", ".git", "dist", "build", "coverage"}
+REPO_MAP_MAX_FILES = 120
+REPO_MAP_MAX_CHARS = 2000
+SYMBOL_PATTERNS = [
+    re.compile(r"^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)", re.M),
+    re.compile(r"^\s*export\s+(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z0-9_$]+)", re.M),
+    re.compile(r"^\s*export\s+(?:const|let|var)\s+([A-Za-z0-9_$]+)", re.M),
+    re.compile(r"^\s*export\s+(?:interface|type|enum)\s+([A-Za-z0-9_$]+)", re.M),
+    re.compile(r"^\s*(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(", re.M),
+    re.compile(r"^\s*(?:interface|type|enum)\s+([A-Za-z0-9_$]+)", re.M),
+    re.compile(r"^\s*class\s+([A-Za-z0-9_$]+)", re.M),
+]
+
+
+def collect_symbols(content: str, limit: int = 12) -> list[str]:
+    found: list[str] = []
+    for pattern in SYMBOL_PATTERNS:
+        for name in pattern.findall(content):
+            if name and name not in found:
+                found.append(name)
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def build_repo_map(root: Path) -> str:
+    files: list[Path] = []
+    for path in sorted(root.rglob("*")):
+        if len(files) >= REPO_MAP_MAX_FILES:
+            break
+        if not path.is_file():
+            continue
+        if any(part in REPO_MAP_IGNORED for part in path.relative_to(root).parts):
+            continue
+        if path.suffix.lower() in REPO_MAP_EXTENSIONS:
+            files.append(path)
+
+    lines: list[str] = []
+    used = 0
+    for path in files:
+        try:
+            content = path.read_text("utf-8", "replace")[:60_000]
+        except OSError:
+            continue
+        symbols = collect_symbols(content)
+        relative = path.relative_to(root).as_posix()
+        line = f"{relative}: {', '.join(symbols)}" if symbols else relative
+        if used + len(line) + 1 > REPO_MAP_MAX_CHARS:
+            lines.append(f"…[{len(files) - len(lines)} file lain tidak ditampilkan]")
+            break
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------- #
 # API: health + filesystem
 # --------------------------------------------------------------------------- #
@@ -366,10 +551,12 @@ async def files_write(payload: dict[str, Any], _: None = Depends(require_secret)
         raise HTTPException(status_code=413, detail="Content is too large")
     await run_in_threadpool(path.parent.mkdir, parents=True, exist_ok=True)
     await run_in_threadpool(path.write_text, content, "utf-8")
+    check = await run_in_threadpool(syntax_check, path, workspace(project_id))
     return {
         "success": True,
         "path": relative_to_workspace(project_id, path),
         "bytes": len(content.encode()),
+        **({"check": check} if check else {}),
     }
 
 
@@ -384,15 +571,31 @@ async def files_edit(payload: dict[str, Any], _: None = Depends(require_secret))
         raise HTTPException(status_code=404, detail="File not found")
 
     content = await run_in_threadpool(path.read_text, "utf-8", "replace")
-    if old_text not in content:
-        raise HTTPException(status_code=409, detail="old_text was not found in the file")
-    occurrences = content.count(old_text)
-    updated = content.replace(old_text, new_text) if replace_all else content.replace(old_text, new_text, 1)
+    match = find_edit_match(content, old_text)
+    if match is None:
+        snippet = closest_snippet(content, old_text)
+        detail = "old_text was not found in the file"
+        if snippet:
+            detail = f"old_text was not found. Closest region:\n{snippet}"
+        raise HTTPException(status_code=409, detail=detail)
+
+    start, end, matched, kind = match
+    replacement = new_text if kind == "exact" else reindent(matched, new_text)
+    if replace_all:
+        updated = content.replace(matched, replacement)
+        replacements = content.count(matched)
+    else:
+        updated = f"{content[:start]}{replacement}{content[end:]}"
+        replacements = 1
+
     await run_in_threadpool(path.write_text, updated, "utf-8")
+    check = await run_in_threadpool(syntax_check, path, workspace(project_id))
     return {
         "success": True,
         "path": relative_to_workspace(project_id, path),
-        "replacements": occurrences if replace_all else 1,
+        "replacements": replacements,
+        "match": kind,
+        **({"check": check} if check else {}),
     }
 
 
@@ -410,6 +613,22 @@ async def files_delete(payload: dict[str, Any], _: None = Depends(require_secret
     else:
         await run_in_threadpool(path.unlink)
     return {"success": True, "deleted": True, "path": relative}
+
+
+@app.post("/api/repo_map")
+async def repo_map(payload: dict[str, Any], _: None = Depends(require_secret)) -> dict[str, Any]:
+    """Compact project structure: paths plus the symbols each file declares."""
+    project_id = str(require_field(payload, "project_id"))
+    root = workspace(project_id)
+    if not root.exists():
+        return {"success": True, "project_id": project_id, "map": "", "files": 0}
+    text = await run_in_threadpool(build_repo_map, root)
+    return {
+        "success": True,
+        "project_id": project_id,
+        "map": text,
+        "files": len([line for line in text.splitlines() if line and not line.startswith("…")]),
+    }
 
 
 # --------------------------------------------------------------------------- #

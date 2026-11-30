@@ -36,17 +36,27 @@ import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
   hasAnyGateway,
+  markGatewayModelUnavailable,
   neutralizeGatewayError,
+  type GatewayLayer,
 } from '@/lib/llm/gateways';
+import { buildRepoMap, readProjectMemory } from './context';
 import type { BrainProfile } from '@/lib/llm/task-intent';
 import type { LanguageModel } from 'ai';
 
 /**
- * Free OpenRouter models often stall before the first token. Without a cap the
- * user waits for a model that will never answer; rotating at 12s keeps the
- * worst case close to the fastest healthy model.
+ * Free upstreams often stall before the first token. The cap only covers the
+ * wait for the *first* chunk — an answer that already started is never cut, so
+ * this is a stall detector, not a whole-request deadline.
  */
-const FIRST_TOKEN_TIMEOUT_MS = 12_000;
+const CHAT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.CHAT_FIRST_TOKEN_MS ?? 6_000);
+const AGENT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.AGENT_FIRST_TOKEN_MS ?? 8_000);
+
+/** Chat keeps a short tail of the conversation so the payload stays tiny. */
+const CHAT_HISTORY_MESSAGES = 6;
+
+/** Deltas reach the SSE stream fast enough to read as live typing. */
+const STREAM_PUBLISH_INTERVAL_MS = Number(process.env.STREAM_PUBLISH_MS ?? 120);
 
 /** Free OpenRouter accounts get ~50 requests per day; an agent turn uses several. */
 const QUOTA_EXHAUSTED_MESSAGE =
@@ -93,7 +103,10 @@ const SYSTEM_PROMPT = `You are EXELYN AI, a senior full-stack engineer that buil
 You work inside a project workspace (a Next.js 15 App Router project). You cannot see the host machine; the only way to change the project is through the provided tools.
 
 Rules:
-- Inspect before editing: call list_files and read_file before changing an unfamiliar file.
+- A Repo Map of the project (file paths with their exported symbols) is already in your context: use it to go straight to the right file instead of calling list_files.
+- Inspect before editing: read_file before changing a file you have not read in this turn.
+- Batch independent work: when several files change together (a new component plus the page that imports it), issue all the write_file / edit_file calls in the same step — they run in parallel. Do not serialise one file per step.
+- EXELYN.md is the project's long-term memory and is injected into your prompt every turn. Keep it current with update_project_memory: architecture decisions, the colour palette, libraries in use, project rules. Never store secrets there.
 - write_file always replaces the entire file. Never write diffs or fragments.
 - Keep the app runnable. Prefer plain React + CSS unless the user asks for a specific library.
 - Do not ask clarifying questions. Make sensible decisions and state assumptions in your final summary.
@@ -123,6 +136,8 @@ function describeToolCall(name: string, input: unknown): string {
       return `Ran command: ${String(args.command ?? '')}`;
     case 'update_todo':
       return 'Updated the task list';
+    case 'update_project_memory':
+      return 'Updated EXELYN.md';
     case 'github_push':
       return `Pushed to GitHub: ${String(args.message ?? 'update')}`;
     default:
@@ -145,7 +160,9 @@ async function loadConversationHistory(
   projectId: string,
   conversationId: string | null | undefined,
   currentRequestId: string,
+  options: { limit?: number; trim?: boolean } = {},
 ): Promise<Array<{ role: 'user' | 'assistant'; content: string }>> {
+  const limit = options.limit ?? 40;
   const rows = await prisma.message.findMany({
     where: {
       projectId,
@@ -154,7 +171,7 @@ async function loadConversationHistory(
       ...(conversationId ? { conversationId } : {}),
     },
     orderBy: { createdAt: 'desc' },
-    take: 40,
+    take: limit,
     select: { role: true, content: true, requestId: true },
   });
 
@@ -163,7 +180,7 @@ async function loadConversationHistory(
     .reverse()
     .map((row) => ({ role: row.role as 'user' | 'assistant', content: row.content }));
 
-  return trimConversationHistory(history);
+  return options.trim === false ? history : trimConversationHistory(history);
 }
 
 const MAX_HISTORY_MESSAGES = 12;
@@ -250,6 +267,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       contextLength: number | null;
       pricing: unknown;
       createModel?: () => LanguageModel;
+      layerKey?: string;
+      modelId?: string;
+      firstTokenMs?: number;
+      layer?: GatewayLayer;
     };
 
     // The branded model leads with every configured gateway in priority order,
@@ -269,6 +290,33 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let resolvedModelId = candidates[0].id;
     let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
     let lastError: unknown = null;
+
+    // Agent turns carry the repo map and the project memory so the model knows
+    // where things live without spending a tool round on list_files.
+    const contextBlocks: string[] = [];
+    if (!isChatMode) {
+      const [repoMap, memory] = await Promise.all([
+        buildRepoMap(workspace).catch(() => ''),
+        readProjectMemory(workspace).catch(() => ''),
+      ]);
+      if (repoMap) contextBlocks.push(`## Repo Map\n${repoMap}`);
+      if (memory) contextBlocks.push(`## Project memory (EXELYN.md)\n${memory}`);
+    }
+    const systemPrompt = [isChatMode ? CHAT_SYSTEM_PROMPT : SYSTEM_PROMPT, ...contextBlocks]
+      .filter(Boolean)
+      .join('\n\n');
+
+    // Chat answers need the thread, not the transcript: six recent messages.
+    const history = isChatMode
+      ? await loadConversationHistory(projectId, conversationId, requestId, {
+          limit: CHAT_HISTORY_MESSAGES,
+          trim: false,
+        }).catch(() => [])
+      : [];
+    const modelMessages = [
+      ...history.map((message) => ({ role: message.role, content: message.content })),
+      { role: 'user' as const, content: buildUserContent(instruction, images) },
+    ] as never;
 
     const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);
     let failureReason: string | null = null;
@@ -360,11 +408,16 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
               recordModelResult(candidate.id, { ok: info.status < 400, ...info });
             });
 
+        // AbortSignal.timeout would also kill a healthy long answer, so the
+        // budget is applied to the wait for the first chunk and cleared after.
+        const firstTokenBudget = isChatMode
+          ? CHAT_FIRST_TOKEN_TIMEOUT_MS
+          : candidate.firstTokenMs ?? AGENT_FIRST_TOKEN_TIMEOUT_MS;
         const attemptAbort = new AbortController();
         const attempt = streamText({
           model: resolved.model,
-          system: isChatMode ? CHAT_SYSTEM_PROMPT : SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: buildUserContent(instruction, images) as never }],
+          system: systemPrompt,
+          messages: modelMessages,
           ...(isChatMode
             ? { temperature: 0.6 }
             : {
@@ -373,14 +426,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
                 temperature: 0.2,
               }),
           abortSignal: attemptAbort.signal,
-          maxRetries: 1,
+          // A retry on a stalled upstream doubles the wait; rotate instead.
+          maxRetries: 0,
         });
 
         text = '';
         let lastPublished = 0;
         const publishStreaming = (force = false) => {
           const now = Date.now();
-          if (!force && now - lastPublished < 500) return;
+          if (!force && now - lastPublished < STREAM_PUBLISH_INTERVAL_MS) return;
           lastPublished = now;
           streamManager.publish(projectId, {
             type: 'message',
@@ -404,15 +458,20 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         const first = await Promise.race([
           stream.next(),
           new Promise<'timeout'>((resolve) => {
-            watchdog = setTimeout(() => resolve('timeout'), FIRST_TOKEN_TIMEOUT_MS);
+            watchdog = setTimeout(() => resolve('timeout'), firstTokenBudget);
           }),
         ]);
         if (watchdog) clearTimeout(watchdog);
 
         if (first === 'timeout') {
           attemptAbort.abort();
-          throw new Error(`No first token within ${FIRST_TOKEN_TIMEOUT_MS}ms`);
+          throw new Error(`No first token within ${firstTokenBudget}ms`);
         }
+        const ttft = Date.now() - attemptStartedAt;
+        console.log(
+          `[Agent] ttft provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
+            `mode=${mode} ${ttft}ms`,
+        );
 
         let chunk = first;
         while (!chunk.done) {
@@ -438,11 +497,20 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         usagePromise = attempt.usage;
         recordModelResult(candidate.id, { ok: true, latencyMs: Date.now() - attemptStartedAt });
+        console.log(
+          `[Agent] done provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
+            `ttft=${ttft}ms total=${Date.now() - attemptStartedAt}ms chars=${text.length}`,
+        );
         lastError = null;
         break;
       } catch (error) {
         lastError = error;
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
+        if (candidate.layer) markGatewayModelUnavailable(candidate.layer, error);
+        console.log(
+          `[Agent] fail provider=${candidate.layerKey ?? 'openrouter'} model=${candidate.modelId ?? candidate.id} ` +
+            `mode=${mode} ${Date.now() - attemptStartedAt}ms error=${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`,
+        );
 
         // The branded model reports neutral, user-facing failures — never the
         // upstream host, model id or status code.
@@ -480,7 +548,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           break;
         }
         publishStatus(projectId, requestId, 'running', 'Rotating to the next healthy free model…');
-        await new Promise((resolve) => setTimeout(resolve, backoffForAttempt(attemptIndex)));
+        // Chat rotates instantly; agent turns give the next upstream a moment.
+        await new Promise((resolve) =>
+          setTimeout(resolve, isChatMode ? 0 : backoffForAttempt(attemptIndex)),
+        );
         text = '';
       }
     }

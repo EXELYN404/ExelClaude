@@ -91,3 +91,7 @@ release/
 
 # demo video duplicate at repo root (download copy)
 /exelyn-demo-9x16.mp4
+
+# python
+__pycache__/
+*.pyc

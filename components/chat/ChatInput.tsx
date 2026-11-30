@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X } from 'lucide-react';
+import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X, Sparkles } from 'lucide-react';
 import { ModelSelector } from '@/components/ui/ModelSelector';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
@@ -87,6 +87,7 @@ export default function ChatInput({
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEnhancing, setIsEnhancing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submissionLockRef = useRef(false);
@@ -192,6 +193,39 @@ export default function ChatInput({
         historyIndexRef.current = -1;
         setMessage(draftBeforeHistoryRef.current);
       }
+    }
+  };
+
+  /** Rewrites the draft into a precise prompt; the user reviews it before sending. */
+  const enhancePrompt = async () => {
+    const draft = message.trim();
+    if (!draft || isEnhancing || disabled || isRunning) return;
+
+    setIsEnhancing(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/enhance-prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: draft,
+          mode: mode === 'chat' ? 'chat' : 'agent',
+          projectId,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as
+        | { success?: boolean; prompt?: string }
+        | null;
+      if (data?.success && typeof data.prompt === 'string' && data.prompt.trim()) {
+        setMessage(data.prompt.trim());
+        requestAnimationFrame(() => {
+          adjustTextareaHeight();
+          textareaRef.current?.focus();
+        });
+      }
+    } catch {
+      // Keep the draft untouched when the rewrite is unavailable.
+    } finally {
+      setIsEnhancing(false);
     }
   };
 
@@ -593,6 +627,18 @@ export default function ChatInput({
               disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
             />
           </div>
+
+          <button
+            id="chatinput-enhance-prompt-button"
+            type="button"
+            onClick={enhancePrompt}
+            disabled={disabled || isEnhancing || isRunning || !message.trim()}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-all duration-150 ease-out hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+            title="Perjelas Prompt (Enhance)"
+            aria-label="Perjelas Prompt (Enhance)"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${isEnhancing ? 'animate-pulse' : ''}`} />
+          </button>
 
           {isRunning && onStop ? (
             <button

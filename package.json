@@ -24,7 +24,7 @@
     "dev:status": "bash scripts/dev.sh status",
     "doctor": "bash scripts/doctor.sh",
     "save": "bash scripts/save.sh",
-    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/admin.test.ts tests/usage.test.ts",
+    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/admin.test.ts tests/usage.test.ts tests/edit-match.test.ts tests/task-intent.test.ts",
     "verify": "npm run type-check && npm run test:unit && npm run build",
     "deploy:prod": "bash scripts/deploy.sh"
   },

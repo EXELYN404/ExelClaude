@@ -164,7 +164,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     // Task-aware routing: pick the brain order for this turn from the mode, the
     // message and where the conversation stands (e.g. just read a file, or a
     // command failed). Pure string work — no extra API call, no latency.
-    const recentToolMessages = await prisma.message
+    // Chat mode never uses tools, so the intent is known without a DB round trip.
+    const recentToolMessages = mode === 'chat' ? [] : await prisma.message
       .findMany({
         where: {
           projectId: project_id,
@@ -191,7 +192,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       lastToolFailed,
     });
 
-    await seedWorkspace(project_id);
+    // The workspace only matters for tools; chat answers need no files.
+    if (mode !== 'chat') {
+      await seedWorkspace(project_id);
+    }
 
     const userMessage = await createMessage({
       projectId: project_id,

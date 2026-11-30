@@ -89,6 +89,11 @@ class SandboxClient {
     this.lastHealth = null;
   }
 
+  /** File paths with the symbols each one declares (max ~2 000 chars). */
+  repoMap(projectId: string): Promise<{ map: string; files: number }> {
+    return post({ action: 'repo_map', projectId }, 20_000);
+  }
+
   listFiles(projectId: string, path = ''): Promise<{ files: SandboxListEntry[] }> {
     return post({ action: 'list_files', projectId, path });
   }
