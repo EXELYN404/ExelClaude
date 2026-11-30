@@ -50,7 +50,7 @@ export function LiveCodeStream({ path, content, action, streamId }: LiveCodeStre
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#070709]">
-      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2">
+      <div className="flex shrink-0 items-center gap-2 overflow-hidden border-b border-white/10 px-3 py-2">
         {action === 'write' ? (
           <FilePlus2 size={13} className="text-emerald-300" />
         ) : (
@@ -67,7 +67,7 @@ export function LiveCodeStream({ path, content, action, streamId }: LiveCodeStre
               style={{ width: `${progress}%` }}
             />
           </span>
-          <span className="w-8 text-right tabular-nums">{progress}%</span>
+          <span className="w-10 shrink-0 pr-1 text-right tabular-nums">{progress}%</span>
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-2">
