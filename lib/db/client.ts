@@ -5,13 +5,15 @@ import { PrismaClient } from '@prisma/client';
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient(): PrismaClient {
-  // Supavisor's transaction pooler (port 6543) costs ~1s per statement, while
-  // session mode (port 5432, the same credentials in DIRECT_URL) answers in one
-  // round trip. Every turn pays this before the model is even called.
-  // .env files may keep the surrounding quotes, which Prisma rejects.
-  const directUrl = process.env.DIRECT_URL?.trim().replace(/^["']|["']$/g, '');
+  const host = (() => {
+    try {
+      return new URL(process.env.DATABASE_URL ?? '').hostname;
+    } catch {
+      return 'unset';
+    }
+  })();
+  console.log(`[DB] host=${host} fn-region=${process.env.VERCEL_REGION ?? 'local'}`);
   return new PrismaClient({
-    ...(directUrl ? { datasources: { db: { url: directUrl } } } : {}),
     log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
   });
 }

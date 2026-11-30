@@ -1974,9 +1974,9 @@ const persistProjectPreferences = useCallback(
 
     setIsRunning(true);
     const requestId = crypto.randomUUID();
-    // Mark the run as active straight away; the realtime stream then replaces
-    // this with the agent's own status as soon as it reports in.
-    setAgentActivity({ state: 'running', message: 'Menghubungi model…', requestId, startedAt: Date.now() });
+    // No placeholder status: the chip is reserved for real agent activity so a
+    // normal turn goes straight from the sent message to the streaming answer.
+    setAgentActivity(null);
     let tempUserMessageId: string | null = null;
 
     // Add to pending requests
