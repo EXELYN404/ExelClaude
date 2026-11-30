@@ -36,7 +36,7 @@ declare -A OVERRIDES=(
 # read by any code path.
 SKIP_PATTERN="GITHUB_TOKEN|E2B_API_KEY|E2B_TEMPLATE|SANDBOX_PROVIDER"
 
-targets=(production preview development)
+targets="production,preview,development"
 
 existing=$(vc env ls production 2>/dev/null | awk 'NF>=2 {print $1}' | sort -u)
 
@@ -57,6 +57,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     skipped=$((skipped + 1))
     continue
   fi
+  # .env files may quote values; Vercel stores the raw string.
+  case "$value" in
+    \"*\") value=${value#\"}; value=${value%\"} ;;
+    \'*\') value=${value#\'}; value=${value%\'} ;;
+  esac
   value=${OVERRIDES[$key]:-$value}
 
   if [ "$MODE" = "--check" ]; then
@@ -68,15 +73,14 @@ while IFS= read -r line || [ -n "$line" ]; do
     continue
   fi
 
-  for target in "${targets[@]}"; do
-    vc env rm "$key" "$target" --yes >/dev/null 2>&1
-    if printf '%s' "$value" | vc env add "$key" "$target" >/dev/null 2>&1; then
-      :
-    else
-      echo "failed $key ($target)" >&2
-      exit 1
-    fi
-  done
+  # NEXT_PUBLIC_* values are inlined into the client bundle by design.
+  case "$key" in NEXT_PUBLIC_*) vtype=config ;; *) vtype=secret ;; esac
+  if printf '%s' "$value" | vc env add "$key" --environment "$targets" --type "$vtype" --force --yes >/dev/null 2>&1; then
+    :
+  else
+    echo "failed $key" >&2
+    exit 1
+  fi
   echo "synced $key"
   synced=$((synced + 1))
 done < .env.local
