@@ -278,6 +278,21 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
   let attemptedModel: string | null = null;
 
   try {
+    // Everything the prompt needs is independent of the key lookup; fetching
+    // them one after another was pure added latency before the first token.
+    const contextPromise = isChatMode
+      ? Promise.resolve(['', ''] as [string, string])
+      : Promise.all([
+          buildRepoMap(workspace).catch(() => ''),
+          readProjectMemory(workspace).catch(() => ''),
+        ]);
+    const historyPromise = isChatMode
+      ? loadConversationHistory(projectId, conversationId, requestId, {
+          limit: CHAT_HISTORY_MESSAGES,
+          trim: false,
+        }).catch(() => [])
+      : Promise.resolve([]);
+
     const config = await resolveUserLlmConfig(userId, cliSource);
     mark('llm-config');
     const requested = requestedModel?.trim();
@@ -332,10 +347,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // where things live without spending a tool round on list_files.
     const contextBlocks: string[] = [];
     if (!isChatMode) {
-      const [repoMap, memory] = await Promise.all([
-        buildRepoMap(workspace).catch(() => ''),
-        readProjectMemory(workspace).catch(() => ''),
-      ]);
+      const [repoMap, memory] = await contextPromise;
       if (repoMap) contextBlocks.push(`## Repo Map\n${repoMap}`);
       if (memory) contextBlocks.push(`## Project memory (EXELYN.md)\n${memory}`);
     }
@@ -345,12 +357,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       .join('\n\n');
 
     // Chat answers need the thread, not the transcript: six recent messages.
-    const history = isChatMode
-      ? await loadConversationHistory(projectId, conversationId, requestId, {
-          limit: CHAT_HISTORY_MESSAGES,
-          trim: false,
-        }).catch(() => [])
-      : [];
+    const history = await historyPromise;
     const modelMessages = [
       ...history.map((message) => ({ role: message.role, content: message.content })),
       { role: 'user' as const, content: buildUserContent(instruction, images) },

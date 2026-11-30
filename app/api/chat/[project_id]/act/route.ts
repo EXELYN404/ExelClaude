@@ -113,16 +113,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
   try {
     const { project_id } = await params;
-    const { user } = await requireProjectAccess(project_id);
 
     const rawBody = await request.json().catch(() => ({}));
     const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as ChatActRequest &
       Record<string, unknown>;
-
-    const project = await getProjectById(project_id);
-    if (!project) {
-      return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 });
-    }
 
     const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
     // Chat mode is a plain conversation: no tools, no file access.
@@ -140,47 +134,60 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     // OpenRouter is the only provider. Legacy profile ids are ignored.
     const cliPreference = 'openrouter';
 
-    const selectedModel =
-      coerceString(body.selectedModel) ??
-      coerceString((body as Record<string, unknown>).selected_model) ??
-      project.selectedModel ??
-      AUTO_FREE_MODEL_ID;
-
-    let requestId =
+    const requestedRequestId =
       coerceString(body.requestId) ??
       coerceString((body as Record<string, unknown>).request_id) ??
       randomUUID();
-
-    // A client-provided request id must never address another tenant's row.
-    const existingRequest = await prisma.userRequest.findUnique({
-      where: { id: requestId },
-      select: { projectId: true },
-    });
-    if (existingRequest && existingRequest.projectId !== project_id) {
-      requestId = randomUUID();
-    }
 
     const conversationId =
       coerceString(body.conversationId) ??
       coerceString((body as Record<string, unknown>).conversation_id) ??
       randomUUID();
 
+    // Auth, the project row and the two lookups routing needs are independent:
+    // awaiting them one by one cost several seconds before the model started.
+    const [{ user }, project, existingRequest, recentToolMessages] = await Promise.all([
+      requireProjectAccess(project_id),
+      getProjectById(project_id),
+      // A client-provided request id must never address another tenant's row.
+      prisma.userRequest.findUnique({
+        where: { id: requestedRequestId },
+        select: { projectId: true },
+      }),
+      mode === 'chat'
+        ? Promise.resolve([])
+        : prisma.message
+            .findMany({
+              where: {
+                projectId: project_id,
+                conversationId,
+                messageType: { in: ['tool_use', 'tool_result'] },
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 8,
+              select: { messageType: true, metadataJson: true },
+            })
+            .catch(() => []),
+    ]);
+    mark('auth+project');
+
+    if (!project) {
+      return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 });
+    }
+
+    const selectedModel =
+      coerceString(body.selectedModel) ??
+      coerceString((body as Record<string, unknown>).selected_model) ??
+      project.selectedModel ??
+      AUTO_FREE_MODEL_ID;
+
+    const requestId =
+      existingRequest && existingRequest.projectId !== project_id ? randomUUID() : requestedRequestId;
+
     // Task-aware routing: pick the brain order for this turn from the mode, the
     // message and where the conversation stands (e.g. just read a file, or a
     // command failed). Pure string work — no extra API call, no latency.
     // Chat mode never uses tools, so the intent is known without a DB round trip.
-    const recentToolMessages = mode === 'chat' ? [] : await prisma.message
-      .findMany({
-        where: {
-          projectId: project_id,
-          conversationId,
-          messageType: { in: ['tool_use', 'tool_result'] },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 8,
-        select: { messageType: true, metadataJson: true },
-      })
-      .catch(() => []);
     const recentTools = recentToolMessages
       .filter((entry) => entry.messageType === 'tool_use')
       .map((entry) => (entry.metadataJson as { toolName?: string } | null)?.toolName)
@@ -213,9 +220,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     });
 
     mark('message-published');
-    // These writes are independent; run them together so the agent starts
-    // sooner instead of paying one round trip per statement.
-    const [, session] = await Promise.all([
+    // Bookkeeping must not sit between the user pressing send and the model
+    // answering: these writes were adding 3-5s to every turn. Only the
+    // workspace seed is awaited, because the agent tools read from it.
+    let session: { id: string } | null = null;
+    const bookkeeping = Promise.all([
       upsertUserRequest({
         id: requestId,
         projectId: project_id,
@@ -233,20 +242,24 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             status: 'active',
           },
         })
+        .then((created) => {
+          session = created;
+          return created;
+        })
         .catch(() => null),
       updateProjectActivity(project_id),
-      // The workspace only matters for tools; chat answers need no files.
-      mode === 'chat' ? Promise.resolve() : seedWorkspace(project_id).catch(() => undefined),
       project.preferredCli !== cliPreference || project.selectedModel !== selectedModel
         ? updateProject(project_id, { preferredCli: cliPreference, selectedModel }).catch(
             (error) => console.error('[API] Failed to persist project model settings:', error),
           )
         : Promise.resolve(),
-    ]);
+    ])
+      .then(() => markUserRequestAsProcessing(requestId))
+      .catch((error) => console.error('[API] Failed to record request bookkeeping:', error));
 
+    // The workspace only matters for tools; chat answers need no files.
+    if (mode !== 'chat') await seedWorkspace(project_id).catch(() => undefined);
     mark('parallel-writes');
-    await markUserRequestAsProcessing(requestId);
-    mark('request-processing');
 
     const workspace = createWorkspace(project);
 
@@ -286,6 +299,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         }
       })
       .finally(async () => {
+        await bookkeeping;
         if (session) {
           await prisma.session
             .update({ where: { id: session.id }, data: { status: 'ended', endedAt: new Date() } })
