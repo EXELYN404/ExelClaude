@@ -53,10 +53,10 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     return errorResponse(503, 'Sandbox server is not configured');
   }
 
-  const prefix = (process.env.HF_SANDBOX_PREFIX || '').trim().replace(/\/+$/, '');
+  const upstreamPrefix = (process.env.HF_SANDBOX_PREFIX || '').trim().replace(/\/+$/, '');
   const suffix = rest.length ? `/${rest.join('/')}` : '/';
   const search = new URL(request.url).search;
-  const target = `${base}${prefix}/preview/${projectId}${suffix}${search}`;
+  const target = `${base}${upstreamPrefix}/preview/${projectId}${suffix}${search}`;
   const prefix = `/api/sandbox/preview/${projectId}`;
 
   const headers = new Headers();
