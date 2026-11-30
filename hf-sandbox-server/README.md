@@ -56,9 +56,11 @@ What this means for the RAM target:
 - With one Next dev server running: add that process's RSS (not measured in this
   repo; roughly 150-250 MB for `next dev`). The janitor and `kill_preview`
   changes below are what keep this from accumulating per project.
-- To go below ~134 MB the Space must stop importing Gradio, i.e. switch the
-  Space to `sdk: docker` and serve `app.py` with plain uvicorn. That is a Space
-  setting, not a code change, so it is documented here instead of applied.
+- To go below ~134 MB this process would have to stop importing Gradio. It
+  cannot: the Space runs on `zero-a10g`, and ZeroGPU only accepts the Gradio
+  SDK (and refuses to start without a module-level `@spaces.GPU`). Getting lower
+  means a different Space on CPU hardware with `sdk: docker` + plain uvicorn,
+  which is a deployment decision, not a code change here.
 
 ### What keeps the process small
 
