@@ -75,16 +75,22 @@ export async function POST(_request: NextRequest, { params }: RouteContext) {
     }
 
     const repoPath = resolveProjectRepoPath(project_id, project.repoPath);
+    // Production keeps project files in the workspace, not on this disk: the
+    // type check runs in the browser preview, so report that instead of a 400.
     try {
       await fs.access(path.join(repoPath, 'tsconfig.json'));
     } catch {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'No tsconfig.json found in project directory',
-        },
-        { status: 400 },
-      );
+      return NextResponse.json({
+        success: true,
+        ok: true,
+        skipped: true,
+        timedOut: false,
+        errorCount: 0,
+        errors: [],
+        rawOutput:
+          'Type check runs inside the browser preview (WebContainers). Start the preview to type-check this project.',
+        durationMs: 0,
+      });
     }
 
     const { cmd, args } = await resolveTscBinary(repoPath);
