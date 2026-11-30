@@ -4,10 +4,9 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'node:fs/promises';
 import { getProjectById } from '@/lib/services/project';
-import { resolveProjectRepoPath } from '@/lib/services/checkpoints';
-import { createProjectZipBuffer } from '@/lib/utils/zip';
+import { createWorkspace } from '@/lib/workspace';
+import { createWorkspaceZipBuffer } from '@/lib/utils/zip';
 
 interface RouteContext {
   params: Promise<{ project_id: string }>;
@@ -29,17 +28,16 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 });
     }
 
-    const repoPath = resolveProjectRepoPath(project_id, project.repoPath);
-    try {
-      await fs.access(repoPath);
-    } catch {
+    const workspace = createWorkspace(project);
+    const hasFiles = (await workspace.paths?.()) ?? [];
+    if (hasFiles.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'Project directory not found' },
+        { success: false, error: 'Project has no files to export' },
         { status: 404 },
       );
     }
 
-    const { buffer, fileCount } = await createProjectZipBuffer(repoPath);
+    const { buffer, fileCount } = await createWorkspaceZipBuffer(workspace);
     const filename = `${toSafeFilename(project.name)}.zip`;
 
     return new NextResponse(new Uint8Array(buffer), {

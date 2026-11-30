@@ -192,3 +192,48 @@ export async function createProjectZipBuffer(repoRoot: string): Promise<{
     totalBytes,
   };
 }
+
+function isExcludedPath(filePath: string): boolean {
+  const segments = filePath.split('/');
+  if (segments.some((segment) => EXCLUDED_DIRS.has(segment))) return true;
+  const name = segments[segments.length - 1] ?? '';
+  return EXCLUDED_FILES.has(name) || name.startsWith('.env');
+}
+
+/**
+ * Export a project whose files live in the workspace (the database) rather than
+ * on disk — production never has a server-side checkout to walk.
+ */
+export async function createWorkspaceZipBuffer(workspace: {
+  paths?: () => Promise<string[]>;
+  readMany?: (paths: string[]) => Promise<Record<string, string>>;
+}): Promise<{ buffer: Buffer; fileCount: number; totalBytes: number }> {
+  if (!workspace.paths || !workspace.readMany) {
+    throw new Error('This workspace cannot be exported');
+  }
+  const included = (await workspace.paths()).filter((path) => !isExcludedPath(path));
+  if (included.length === 0) {
+    throw new Error('Project has no files to export');
+  }
+  if (included.length > MAX_EXPORT_FILES) {
+    throw new Error(`Project exceeds maximum export limit of ${MAX_EXPORT_FILES} files`);
+  }
+
+  const contents = await workspace.readMany(included);
+  const entries: ZipEntryInput[] = [];
+  let totalBytes = 0;
+
+  for (const path of included) {
+    const content = contents[path];
+    if (typeof content !== 'string') continue;
+    const data = Buffer.from(content, 'utf8');
+    totalBytes += data.length;
+    if (totalBytes > MAX_EXPORT_BYTES) {
+      throw new Error('Project exceeds maximum export size (50MB)');
+    }
+    entries.push({ name: path, data });
+  }
+
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  return { buffer: buildZipBuffer(entries), fileCount: entries.length, totalBytes };
+}
