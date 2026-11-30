@@ -95,7 +95,9 @@ export function rankCandidates<T extends { id: string }>(
   return ordered.slice(0, limit);
 }
 
-const PERMANENT_STATUS = new Set([400, 401, 403, 404, 422]);
+// 404/400 are per-model: a retired model or a rejected image input must rotate,
+// not end the turn. Only credential and schema errors fail the same way everywhere.
+const PERMANENT_STATUS = new Set([401, 403, 422]);
 
 function readStatus(error: unknown): number | null {
   if (!error || typeof error !== 'object') return null;

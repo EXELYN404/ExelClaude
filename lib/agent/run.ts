@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { randomUUID } from 'crypto';
-import { hasToolCall, stepCountIs, streamText } from 'ai';
+import { generateText, hasToolCall, stepCountIs, streamText } from 'ai';
 import type { Workspace } from '@/lib/workspace';
 import { buildLanguageModel } from '@/lib/llm/model';
 import { resolveUserLlmConfig } from '@/lib/services/settings';
@@ -50,6 +50,7 @@ import {
   recordGatewayLatency,
   recordGatewayRateLimit,
   neutralizeGatewayError,
+  visionLayer,
   type GatewayLayer,
 } from '@/lib/llm/gateways';
 import { buildRepoMap, readProjectMemory } from './context';
@@ -142,6 +143,50 @@ function describeToolCall(name: string, input: unknown): string {
       return `Pushed to GitHub: ${String(args.message ?? 'update')}`;
     default:
       return `Called ${name}`;
+  }
+}
+
+/**
+ * Tool-capable vision models are rare on free tiers, so agent turns read images
+ * through a vision model first and hand the text to the coding model.
+ */
+async function describeImages(
+  images: Array<{ url: string; name?: string }> | undefined,
+  attachments: AgentAttachment[] | undefined,
+): Promise<string | null> {
+  const urls = [
+    ...(images ?? []).map((image) => image.url),
+    ...(attachments ?? []).filter((item) => item.kind === 'image').map((item) => item.url),
+  ]
+    .filter((url) => /^https?:\/\//i.test(url))
+    .slice(0, 4);
+  if (urls.length === 0) return null;
+
+  const layer = visionLayer();
+  if (!layer) return null;
+
+  try {
+    const { text } = await generateText({
+      model: layer.create(),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text:
+                'Jelaskan gambar ini secara rinci dalam Bahasa Indonesia: objek, teks yang terlihat ' +
+                '(tulis persis), tata letak, warna, dan elemen UI bila ada. Ringkas tetapi lengkap.',
+            },
+            ...urls.map((url) => ({ type: 'image' as const, image: new URL(url) })),
+          ],
+        },
+      ],
+    });
+    return text.trim() || null;
+  } catch (error) {
+    console.warn('[Agent] Vision pre-pass failed:', error);
+    return null;
   }
 }
 
@@ -334,6 +379,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       layerKey?: string;
       modelId?: string;
       firstTokenMs?: number;
+      supportsTools?: boolean;
+      supportsVision?: boolean;
       layer?: GatewayLayer;
     };
 
@@ -385,9 +432,27 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     // Chat answers need the thread, not the transcript: six recent messages.
     const history = await historyPromise;
+
+    // An agent turn needs tools, and the tool-capable models here are blind.
+    // Reading the image through a vision model first keeps images usable
+    // instead of failing every attempt with "unsupported image input".
+    let promptInstruction = instruction;
+    let promptImages = images;
+    let promptAttachments = attachments;
+    const lead = candidates[0];
+    const leadCanSee = isChatMode ? lead?.supportsVision : lead?.supportsVision && lead?.supportsTools;
+    if (hasImages && !leadCanSee) {
+      const description = await describeImages(images, attachments);
+      if (description) {
+        promptInstruction = `${instruction}\n\n## Isi gambar yang dilampirkan\n${description}`;
+        promptImages = undefined;
+        promptAttachments = (attachments ?? []).filter((item) => item.kind !== 'image');
+      }
+    }
+
     const modelMessages = [
       ...history.map((message) => ({ role: message.role, content: message.content })),
-      { role: 'user' as const, content: buildUserContent(instruction, images, attachments) },
+      { role: 'user' as const, content: buildUserContent(promptInstruction, promptImages, promptAttachments) },
     ] as never;
 
     const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);

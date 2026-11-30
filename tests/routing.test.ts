@@ -61,11 +61,20 @@ describe('rankCandidates', () => {
 });
 
 describe('isPermanentError', () => {
-  it('treats auth and invalid-request statuses as permanent', () => {
+  it('treats credential failures as permanent', () => {
     expect(isPermanentError({ status: 401 })).toBe(true);
     expect(isPermanentError({ status: 403 })).toBe(true);
-    expect(isPermanentError({ status: 400 })).toBe(true);
     expect(isPermanentError(new Error('Invalid API key provided'))).toBe(true);
+  });
+
+  it('treats a missing model or a rejected payload as per-model, so it rotates', () => {
+    expect(isPermanentError({ status: 404 })).toBe(false);
+    expect(isPermanentError({ status: 400 })).toBe(false);
+    expect(
+      isPermanentError(
+        new Error('The model `meta-llama/llama-4-scout` does not exist or you do not have access'),
+      ),
+    ).toBe(false);
   });
 
   it('treats rate limits, timeouts and 5xx as retryable', () => {

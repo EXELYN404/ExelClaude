@@ -4,6 +4,7 @@ import { CodeBlock } from '@/components/code/CodeBlock';
 import React, { useEffect, useState, useRef, ReactElement, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useRealtimeStream } from '@/hooks/useRealtimeStream';
 import { Brain } from 'lucide-react';
 import ToolResultItem from './ToolResultItem';
@@ -41,6 +42,33 @@ const BASE_MARKDOWN_COMPONENTS = {
   li: ({ children }: { children?: React.ReactNode }) => (
     <li className="mb-1 break-words">{children}</li>
   ),
+  table: ({ children }: { children?: React.ReactNode }) => (
+    <div className="my-2 max-w-full overflow-x-auto rounded-lg border border-zinc-800">
+      <table className="w-full border-collapse text-xs">{children}</table>
+    </div>
+  ),
+  thead: ({ children }: { children?: React.ReactNode }) => (
+    <thead className="bg-zinc-900/80">{children}</thead>
+  ),
+  th: ({ children }: { children?: React.ReactNode }) => (
+    <th className="border-b border-zinc-800 px-2.5 py-1.5 text-left font-medium text-zinc-200">
+      {children}
+    </th>
+  ),
+  td: ({ children }: { children?: React.ReactNode }) => (
+    <td className="border-b border-zinc-900 px-2.5 py-1.5 align-top text-zinc-300">{children}</td>
+  ),
+  a: ({ children, href }: { children?: React.ReactNode; href?: string }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-sky-400 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-300"
+    >
+      {children}
+    </a>
+  ),
+  hr: () => <hr className="my-3 border-zinc-800" />,
 };
 
 const PLANNING_MARKDOWN_COMPONENTS = {
@@ -70,7 +98,7 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
 }): ReactElement {
   if (!content.includes('<thinking>')) {
     return (
-      <ReactMarkdown components={PLANNING_MARKDOWN_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={PLANNING_MARKDOWN_COMPONENTS}>
         {content}
       </ReactMarkdown>
     );
@@ -88,7 +116,7 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
       const beforeText = content.slice(lastIndex, match.index).trim();
       if (beforeText) {
         parts.push(
-          <ReactMarkdown key={createKey('text-before')} components={BASE_MARKDOWN_COMPONENTS}>
+          <ReactMarkdown key={createKey('text-before')} remarkPlugins={[remarkGfm]} components={BASE_MARKDOWN_COMPONENTS}>
             {beforeText}
           </ReactMarkdown>
         );
@@ -107,7 +135,7 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
     const remainingText = content.slice(lastIndex).trim();
     if (remainingText) {
       parts.push(
-        <ReactMarkdown key={createKey('text-after')} components={PLANNING_MARKDOWN_COMPONENTS}>
+        <ReactMarkdown key={createKey('text-after')} remarkPlugins={[remarkGfm]} components={PLANNING_MARKDOWN_COMPONENTS}>
           {remainingText}
         </ReactMarkdown>
       );
@@ -116,7 +144,7 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
 
   if (parts.length === 0) {
     return (
-      <ReactMarkdown components={PLANNING_MARKDOWN_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={PLANNING_MARKDOWN_COMPONENTS}>
         {content}
       </ReactMarkdown>
     );
@@ -2604,7 +2632,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
       case 'text':
         return (
           <div>
-            <ReactMarkdown components={BASE_MARKDOWN_COMPONENTS}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={BASE_MARKDOWN_COMPONENTS}>
               {log.data.content}
             </ReactMarkdown>
           </div>

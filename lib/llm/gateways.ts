@@ -338,6 +338,17 @@ export function gatewayCandidates(
 }
 
 /**
+ * The layer used to turn images into text when the answering model cannot see
+ * them (agent turns need tools, and tool-capable vision models are scarce).
+ */
+export function visionLayer(): GatewayLayer | null {
+  const candidates = GATEWAY_LAYERS.filter(
+    (layer) => layer.supportsVision && layer.isConfigured() && !isGatewayModelUnavailable(layer),
+  );
+  return candidates[0] ?? null;
+}
+
+/**
  * Collapses upstream noise (hostnames, model ids, status codes) into copy the
  * user can act on. Nothing from the provider reaches the UI.
  */
