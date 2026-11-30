@@ -479,7 +479,11 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let promptAttachments = attachments;
     const lead = candidates[0];
     const leadCanSee = isChatMode ? lead?.supportsVision : lead?.supportsVision && lead?.supportsTools;
-    if (hasImages && !leadCanSee) {
+    // A layer that merely *advertises* vision can still be parked on billing
+    // (llm-gateway was), so a dedicated reader wins whenever one exists: it is
+    // one cheap call and it keeps image parts away from the text brains.
+    const hasDedicatedReader = visionLayers().some((layer) => layer.visionOnly);
+    if (hasImages && (!leadCanSee || hasDedicatedReader)) {
       const description = await describeImages(images, attachments);
       if (!description) {
         // Handing image parts to a blind model only earns a 400 per attempt,
