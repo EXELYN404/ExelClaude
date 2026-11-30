@@ -41,8 +41,16 @@ export const zaiProvider: GatewayProvider = {
       firstTokenBudgetMs: 20_000,
     },
     {
-      id: 'glm-4v-flash',
+      id: 'glm-4.1v-thinking-flash',
       modelEnv: 'ZAI_VISION_FALLBACK_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 20_000,
+    },
+    {
+      id: 'glm-4v-flash',
+      modelEnv: 'ZAI_VISION_LEGACY_MODEL',
       supportsTools: false,
       supportsVision: true,
       visionOnly: true,
