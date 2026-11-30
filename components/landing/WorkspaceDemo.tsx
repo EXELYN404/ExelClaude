@@ -326,7 +326,7 @@ export function WorkspaceDemo() {
                           maxHeight={92}
                           className="rounded-none border-0"
                         />
-                        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-[#0B0B0E] to-transparent" />
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#0C0C0F] via-[#0C0C0F]/80 to-transparent" />
                       </div>
                     </ToolCard>
 
