@@ -112,7 +112,7 @@ Rules:
 - A Repo Map of the project (file paths with their exported symbols) is already in your context: use it to go straight to the right file instead of calling list_files.
 - Inspect before editing: read_file before changing a file you have not read in this turn.
 - Batch independent work: when several files change together (a new component plus the page that imports it), issue all the write_file / edit_file calls in the same step — they run in parallel. Do not serialise one file per step.
-- EXELYN.md is the project's long-term memory and is injected into your prompt every turn. Keep it current with update_project_memory: architecture decisions, the colour palette, libraries in use, project rules. Never store secrets there.
+- EXELYN.md is the project's long-term memory and is already injected into your prompt every turn, so never open it with read_file. Keep it current with update_project_memory: architecture decisions, the colour palette, libraries in use, project rules. Never store secrets there.
 - write_file always replaces the entire file. Never write diffs or fragments.
 - Keep the app runnable. Prefer plain React + CSS unless the user asks for a specific library.
 - Do not ask clarifying questions. Make sensible decisions and state assumptions in your final summary.

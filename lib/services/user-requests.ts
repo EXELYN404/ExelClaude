@@ -6,14 +6,33 @@ export interface ActiveRequestSummary {
   activeCount: number;
 }
 
+const IN_FLIGHT_STATUSES = ['pending', 'processing', 'active', 'running'];
+
+/**
+ * A serverless invocation can be killed without ever writing a terminal status,
+ * which used to leave the client polling "still running" forever. Anything in
+ * flight this long is treated as dead.
+ */
+const STALE_REQUEST_MS = Number(process.env.STALE_REQUEST_MS ?? 10 * 60_000);
+
 export async function getActiveRequests(projectId: string): Promise<ActiveRequestSummary> {
+  const staleBefore = new Date(Date.now() - STALE_REQUEST_MS);
+  const inFlight = { projectId, status: { in: IN_FLIGHT_STATUSES } };
+
+  const staleCount = await prisma.userRequest.count({
+    where: { ...inFlight, createdAt: { lt: staleBefore } },
+  });
+  if (staleCount > 0) {
+    await prisma.userRequest
+      .updateMany({
+        where: { ...inFlight, createdAt: { lt: staleBefore } },
+        data: { status: 'failed', errorMessage: 'Request timed out', completedAt: new Date() },
+      })
+      .catch(() => undefined);
+  }
+
   const count = await prisma.userRequest.count({
-    where: {
-      projectId,
-      status: {
-        in: ['pending', 'processing', 'active', 'running'],
-      },
-    },
+    where: { ...inFlight, createdAt: { gte: staleBefore } },
   });
 
   return {
