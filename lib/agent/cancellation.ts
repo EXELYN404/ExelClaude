@@ -29,3 +29,29 @@ export function terminalStatusFor(cancelled: boolean): 'cancelled' | 'completed'
 export function shouldPersistFinalMessage(cancelled: boolean): boolean {
   return !cancelled;
 }
+
+/**
+ * Notices a cancel that arrived on another serverless instance.
+ *
+ * `/stop` can be served by a different instance than the one running the agent,
+ * so the in-memory registry is not enough: the run re-reads its request row and
+ * flips `cancelled` itself. Returns the teardown.
+ */
+export function startCancelPoll(options: {
+  requestId: string;
+  lookup: (requestId: string) => Promise<string | null | undefined>;
+  onCancelled: () => void;
+  intervalMs?: number;
+}): () => void {
+  const timer = setInterval(() => {
+    void options
+      .lookup(options.requestId)
+      .then((status) => {
+        if (status === 'cancelled') options.onCancelled();
+      })
+      .catch(() => undefined);
+  }, options.intervalMs ?? 1_500);
+  // A live timer would keep the serverless function from settling.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}

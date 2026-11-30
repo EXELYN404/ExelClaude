@@ -4,6 +4,7 @@ import {
   RunCancelledError,
   isRunCancelled,
   shouldPersistFinalMessage,
+  startCancelPoll,
   terminalStatusFor,
 } from '@/lib/agent/cancellation';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
@@ -84,5 +85,74 @@ describe('active run registry', () => {
     expect(activeRunRegistry.getActive('p-restart')?.requestId).toBe('req-6');
     second.unregister();
     expect(activeRunRegistry.getActive('p-restart')).toBeNull();
+  });
+});
+
+describe('cross-instance cancel poll', () => {
+  it('fires when another instance marked the request cancelled', async () => {
+    vi.useFakeTimers();
+    const onCancelled = vi.fn();
+    const stop = startCancelPoll({
+      requestId: 'req-x',
+      lookup: async () => 'cancelled',
+      onCancelled,
+      intervalMs: 10,
+    });
+
+    await vi.advanceTimersByTimeAsync(25);
+    stop();
+    vi.useRealTimers();
+
+    expect(onCancelled).toHaveBeenCalled();
+  });
+
+  it('keeps the run alive while the row is still running', async () => {
+    vi.useFakeTimers();
+    const onCancelled = vi.fn();
+    const stop = startCancelPoll({
+      requestId: 'req-y',
+      lookup: async () => 'processing',
+      onCancelled,
+      intervalMs: 10,
+    });
+
+    await vi.advanceTimersByTimeAsync(50);
+    stop();
+    vi.useRealTimers();
+
+    expect(onCancelled).not.toHaveBeenCalled();
+  });
+
+  it('survives a lookup failure instead of killing the run', async () => {
+    vi.useFakeTimers();
+    const onCancelled = vi.fn();
+    const stop = startCancelPoll({
+      requestId: 'req-z',
+      lookup: async () => {
+        throw new Error('db down');
+      },
+      onCancelled,
+      intervalMs: 10,
+    });
+
+    await vi.advanceTimersByTimeAsync(30);
+    stop();
+    vi.useRealTimers();
+
+    expect(onCancelled).not.toHaveBeenCalled();
+  });
+
+  it('stops polling after teardown', async () => {
+    vi.useFakeTimers();
+    const lookup = vi.fn(async () => 'processing');
+    const stop = startCancelPoll({ requestId: 'req-w', lookup, onCancelled: () => {}, intervalMs: 10 });
+
+    await vi.advanceTimersByTimeAsync(25);
+    stop();
+    const callsAtStop = lookup.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(50);
+    vi.useRealTimers();
+
+    expect(lookup.mock.calls.length).toBe(callsAtStop);
   });
 });

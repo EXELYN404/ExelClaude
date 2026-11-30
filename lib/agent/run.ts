@@ -32,7 +32,7 @@ import {
 import { composeSystem } from '@/lib/agent/system';
 import { createAgentTools, type ToolMemo } from './tools';
 import { buildGithubContext } from './github-context';
-import { RunCancelledError, isRunCancelled } from './cancellation';
+import { RunCancelledError, isRunCancelled, startCancelPoll } from './cancellation';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
 import { requestApproval } from '@/lib/services/approvals';
 import { requestCommandRun } from '@/lib/services/commands';
@@ -70,6 +70,10 @@ const WORK_PART_TYPES = new Set(['reasoning-delta', 'text-delta', 'tool-call', '
 
 /** Chat keeps a short tail of the conversation so the payload stays tiny. */
 const CHAT_HISTORY_MESSAGES = 6;
+
+// How often a running agent re-reads its request row to notice a cancel that
+// arrived on another serverless instance.
+const CANCEL_POLL_INTERVAL_MS = 1_500;
 
 /** Deltas reach the SSE stream fast enough to read as live typing. */
 const STREAM_PUBLISH_INTERVAL_MS = Number(process.env.STREAM_PUBLISH_MS ?? 120);
@@ -270,6 +274,25 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     },
     requestId,
   );
+
+  // On serverless the /stop request often lands on a different instance than
+  // the one running the agent, so the in-memory registry cannot reach it. Every
+  // step already checks `cancelled`; polling the request row lets a cancel from
+  // another instance land here too.
+  const stopCancelPoll = requestId
+    ? startCancelPoll({
+        requestId,
+        lookup: (id) =>
+          prisma.userRequest
+            .findUnique({ where: { id }, select: { status: true } })
+            .then((row) => row?.status ?? null),
+        onCancelled: () => {
+          cancelled = true;
+          currentAbort?.abort();
+        },
+        intervalMs: CANCEL_POLL_INTERVAL_MS,
+      })
+    : null;
 
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
@@ -821,6 +844,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       data: { requestId },
     });
   } finally {
+    stopCancelPoll?.();
     runHandle.unregister();
     currentAbort = null;
   }

@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/utils/api-response';
 import { requireProjectAccess } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db/client';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
@@ -52,15 +53,8 @@ export async function POST(_request: NextRequest, { params }: RouteContext) {
       provider: result.provider ?? null,
     });
   } catch (error) {
-    console.error('[API] Failed to stop AI generation:', error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Failed to stop generation',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      },
-      { status: 500 },
-    );
+    // A missing or foreign project is a 404, not a server crash.
+    return handleApiError(error, 'API', 'Failed to stop generation');
   }
 }
 
