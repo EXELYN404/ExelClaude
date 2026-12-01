@@ -54,8 +54,6 @@ export interface SandboxPreviewStatus {
 const PREVIEW_PORT = Number(process.env.SANDBOX_PREVIEW_PORT ?? 3000);
 const SANDBOX_TIMEOUT_MS = Number(process.env.SANDBOX_TIMEOUT_MS ?? 45 * 60 * 1000);
 const IDLE_TIMEOUT_MS = Number(process.env.SANDBOX_IDLE_MS ?? 15 * 60 * 1000);
-const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
-const PREVIEW_BOOT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT = 20_000;
 const IGNORED_PREFIXES = ['node_modules/', '.git/', '.next/', '.next-prod/', 'dist/', 'build/'];
 const DEV_LOG = '/tmp/exelyn-dev.log';
@@ -90,7 +88,6 @@ function withCredentials<T extends object>(params: T): T & Partial<Credentials> 
 
 const instances = new Map<string, Promise<Sandbox>>();
 const activity = new Map<string, number>();
-const previews = new Map<string, SandboxPreviewStatus>();
 const synced = new Set<string>();
 
 const now = () => Date.now();
@@ -445,25 +442,139 @@ function previewUrl(sandbox: Sandbox): string | null {
   }
 }
 
-async function waitForPreview(sandbox: Sandbox): Promise<string> {
-  const deadline = now() + PREVIEW_BOOT_TIMEOUT_MS;
-  let lastError = 'The dev server did not answer yet';
-  while (now() < deadline) {
-    const url = previewUrl(sandbox);
-    if (url) {
-      try {
-        const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
-        if (response.status < 500) return url;
-        lastError = `Preview answered ${response.status}`;
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : lastError;
-      }
-    }
-    await sleep(2_000);
-  }
-  throw new Error(lastError);
+const INSTALL_LOG = '/tmp/exelyn-install.log';
+const INSTALL_EXIT = '/tmp/exelyn-install.exit';
+const PREVIEW_WANT = '/tmp/exelyn-preview-want';
+
+interface PreviewProbe {
+  deps: boolean;
+  dev: boolean;
+  install: 'none' | 'running' | 'ok' | 'failed';
+  wanted: boolean;
 }
 
+// Every field has to come from the VM itself: a serverless invocation has no
+// memory of what an earlier one started, and the client polls this repeatedly.
+const PROBE_SCRIPT = [
+  '[ -d node_modules/.bin ] && echo deps=1 || echo deps=0',
+  'ps -ef | grep -q "[n]ext dev" && echo dev=1 || echo dev=0',
+  `if [ -f ${INSTALL_EXIT} ]; then c=$(cat ${INSTALL_EXIT}); if [ "$c" = "0" ]; then echo install=ok; else echo install=failed; fi`,
+  'elif ps -ef | grep -q "[n]pm install"; then echo install=running; else echo install=none; fi',
+  `[ -f ${PREVIEW_WANT} ] && echo want=1 || echo want=0`,
+].join('\n');
+
+async function probePreview(sandbox: Sandbox): Promise<PreviewProbe> {
+  const empty: PreviewProbe = { deps: false, dev: false, install: 'none', wanted: false };
+  try {
+    const result = await sandbox.runCommand({
+      cmd: 'bash',
+      args: ['-lc', PROBE_SCRIPT],
+      timeoutMs: 20_000,
+    });
+    const out = await result.stdout();
+    return {
+      deps: out.includes('deps=1'),
+      dev: out.includes('dev=1'),
+      install: out.includes('install=ok')
+        ? 'ok'
+        : out.includes('install=failed')
+          ? 'failed'
+          : out.includes('install=running')
+            ? 'running'
+            : 'none',
+      wanted: out.includes('want=1'),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+async function previewAnswers(sandbox: Sandbox): Promise<string | null> {
+  const url = previewUrl(sandbox);
+  if (!url) return null;
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(6_000) });
+    if (response.status < 500) return url;
+  } catch {
+    // Dev server not accepting connections yet.
+  }
+  return null;
+}
+
+async function markPreviewWanted(sandbox: Sandbox): Promise<void> {
+  await sandbox
+    .runCommand({ cmd: 'bash', args: ['-lc', `touch ${PREVIEW_WANT}`], timeoutMs: 10_000 })
+    .catch(() => undefined);
+}
+
+async function startDevServer(sandbox: Sandbox): Promise<void> {
+  // `detached` keeps the dev server alive after this invocation ends; a
+  // foreground exec is killed along with its session.
+  await sandbox
+    .runCommand({
+      cmd: 'bash',
+      args: [
+        '-lc',
+        `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; nohup npm run dev > ${DEV_LOG} 2>&1 &`,
+      ],
+      detached: true,
+    })
+    .catch(() => undefined);
+}
+
+async function startDependencyInstall(sandbox: Sandbox): Promise<void> {
+  // npm install takes minutes; it runs inside the VM while this request returns
+  // 'installing', because an invocation here is capped well below that.
+  const inner = `npm install --no-audit --no-fund > ${INSTALL_LOG} 2>&1; echo $? > ${INSTALL_EXIT}`;
+  await sandbox.runCommand({
+    cmd: 'bash',
+    args: ['-lc', `rm -f ${INSTALL_EXIT}; nohup bash -lc '${inner}' >/dev/null 2>&1 &`],
+    detached: true,
+  });
+}
+
+async function installFailureLog(sandbox: Sandbox): Promise<string> {
+  const result = await sandbox
+    .runCommand({ cmd: 'bash', args: ['-lc', `tail -n 40 ${INSTALL_LOG} 2>/dev/null || true`], timeoutMs: 15_000 })
+    .catch(() => null);
+  const output = result ? await result.stdout() : '';
+  return `npm install failed\n${output.slice(0, 1_500)}`.trim();
+}
+
+/**
+ * Derives the preview state from the VM and nudges it forward. Safe to call
+ * from any instance: nothing is cached in process memory.
+ */
+async function previewFromSandbox(projectId: string): Promise<SandboxPreviewStatus> {
+  const sandbox = await existingSandbox(projectId);
+  if (!sandbox) return { state: 'idle', url: null, port: PREVIEW_PORT, error: null };
+
+  const probe = await probePreview(sandbox);
+
+  if (probe.deps) {
+    const answered = await previewAnswers(sandbox);
+    if (answered) {
+      touch(projectId);
+      return { state: 'ready', url: answered, port: PREVIEW_PORT, error: null };
+    }
+    if (!probe.dev && probe.wanted) await startDevServer(sandbox);
+    return { state: 'starting', url: null, port: PREVIEW_PORT, error: null };
+  }
+
+  if (probe.install === 'failed') {
+    return { state: 'error', url: null, port: PREVIEW_PORT, error: await installFailureLog(sandbox) };
+  }
+  if (probe.install === 'running') {
+    return { state: 'installing', url: null, port: PREVIEW_PORT, error: null };
+  }
+  if (probe.wanted) {
+    if (probe.install === 'none') await startDependencyInstall(sandbox);
+    return { state: 'installing', url: null, port: PREVIEW_PORT, error: null };
+  }
+  return { state: 'idle', url: null, port: PREVIEW_PORT, error: null };
+}
+
+/** Copies every project file into the VM once per sandbox generation. */
 /** Copies every project file into the VM once per sandbox generation. */
 export async function syncProjectFiles(projectId: string): Promise<void> {
   const sandbox = await ensureSandbox(projectId);
@@ -481,67 +592,48 @@ export async function syncProjectFiles(projectId: string): Promise<void> {
 }
 
 export async function startPreview(projectId: string, force = false): Promise<SandboxPreviewStatus> {
-  const current = previews.get(projectId);
-  if (!force && current?.state === 'ready' && current.url) {
-    return current;
-  }
-
-  previews.set(projectId, { state: 'starting', url: null, port: PREVIEW_PORT, error: null });
   try {
     const sandbox = await ensureSandbox(projectId);
     await syncProjectFiles(projectId);
+    await markPreviewWanted(sandbox);
 
-    if (!(await hasNodeModules(sandbox))) {
-      previews.set(projectId, { state: 'installing', url: null, port: PREVIEW_PORT, error: null });
-      const install = await sandbox.runCommand({
-        cmd: 'bash',
-        args: ['-lc', 'npm install --no-audit --no-fund'],
-        timeoutMs: INSTALL_TIMEOUT_MS,
-      });
-      if (install.exitCode !== 0) {
-        const [stdout, stderr] = await Promise.all([install.stdout(), install.stderr()]);
-        throw new Error(`npm install failed (${install.exitCode})\n${(stdout + stderr).slice(0, 2_000)}`);
-      }
+    if (force) {
+      await sandbox
+        .runCommand({
+          cmd: 'bash',
+          args: [
+            '-lc',
+            `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; rm -f ${INSTALL_EXIT}; true`,
+          ],
+          timeoutMs: 20_000,
+        })
+        .catch(() => undefined);
     }
 
-    previews.set(projectId, { state: 'starting', url: null, port: PREVIEW_PORT, error: null });
-    // `detached` is what keeps the dev server alive: a foreground exec is
-    // killed (exit 143) the moment its command session ends, taking the child
-    // process group with it.
-    await sandbox.runCommand({
-      cmd: 'bash',
-      args: [
-        '-lc',
-        `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; npm run dev > ${DEV_LOG} 2>&1`,
-      ],
-      detached: true,
-    });
-
-    const url = await waitForPreview(sandbox);
-    const status: SandboxPreviewStatus = { state: 'ready', url, port: PREVIEW_PORT, error: null };
-    previews.set(projectId, status);
-    touch(projectId);
-    return status;
+    return await previewFromSandbox(projectId);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Preview failed to start';
-    const status: SandboxPreviewStatus = { state: 'error', url: null, port: PREVIEW_PORT, error: message };
-    previews.set(projectId, status);
-    return status;
+    return { state: 'error', url: null, port: PREVIEW_PORT, error: message };
   }
 }
 
 export async function previewStatus(projectId: string): Promise<SandboxPreviewStatus> {
-  const cached = previews.get(projectId);
-  if (cached?.state === 'ready' && cached.url) {
-    return cached;
+  try {
+    return await previewFromSandbox(projectId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Preview status unavailable';
+    return { state: 'error', url: null, port: PREVIEW_PORT, error: message };
   }
-  if (cached?.state === 'error' || cached?.state === 'starting' || cached?.state === 'installing') {
-    return cached;
-  }
-  return { state: 'idle', url: null, port: PREVIEW_PORT, error: null };
 }
 
-/** Domain of the running dev server, for the preview proxy. */
+/** Starts `npm install` in the background; progress is reported by previewStatus. */
+export async function startInstall(projectId: string): Promise<void> {
+  const sandbox = await ensureSandbox(projectId);
+  await markPreviewWanted(sandbox);
+  await startDependencyInstall(sandbox);
+  touch(projectId);
+}
+
 export async function previewUpstream(projectId: string): Promise<string | null> {
   const sandbox = await existingSandbox(projectId);
   if (!sandbox) return null;
@@ -550,12 +642,14 @@ export async function previewUpstream(projectId: string): Promise<string | null>
 
 export async function stopPreview(projectId: string): Promise<void> {
   const sandbox = await existingSandbox(projectId);
-  previews.set(projectId, { state: 'stopped', url: null, port: PREVIEW_PORT, error: null });
   if (!sandbox) return;
   await sandbox
     .runCommand({
       cmd: 'bash',
-      args: ['-lc', 'pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; true'],
+      args: [
+        '-lc',
+        `rm -f ${PREVIEW_WANT}; pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; true`,
+      ],
       timeoutMs: 15_000,
     })
     .catch(() => undefined);
@@ -564,7 +658,6 @@ export async function stopPreview(projectId: string): Promise<void> {
 export async function destroySandbox(projectId: string): Promise<void> {
   const pending = instances.get(projectId);
   instances.delete(projectId);
-  previews.delete(projectId);
   activity.delete(projectId);
   const sandbox = pending ? await pending.catch(() => null) : await existingSandbox(projectId);
   if (sandbox) {

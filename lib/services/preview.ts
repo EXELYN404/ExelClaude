@@ -68,8 +68,10 @@ export const previewManager = {
     const project = await getProjectById(projectId);
     if (!project) throw new Error('Project not found');
 
-    const { runCommand } = await import('@/lib/sandbox/vercel');
-    const result = await runCommand(projectId, 'npm install --no-audit --no-fund', undefined, 300_000);
-    return { installed: result.exitCode === 0, output: result.output };
+    // The install itself outlives an invocation on this plan, so it runs in the
+    // VM and the caller polls the preview status for the result.
+    const { startInstall } = await import('@/lib/sandbox/vercel');
+    await startInstall(projectId);
+    return { installed: false, output: 'npm install started in the sandbox; poll the preview status for progress.' };
   },
 };
