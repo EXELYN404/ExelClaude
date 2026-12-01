@@ -3,6 +3,7 @@ import { isImageRequest, imagePromptFrom } from '@/lib/llm/image-intent';
 import { POOL_LEAD, selectPool, servesPool } from '@/lib/llm/pools';
 import { compactToolOutput, dedupeRepeatedReads, MAX_TOOL_OUTPUT_CHARS } from '@/lib/agent/compaction';
 import { extractToolCalls, stripToolCallText } from '@/lib/agent/tool-call-normalizer';
+import { isConversationalTurn, isRepeatedCommand } from '@/lib/agent/conversational';
 
 describe('image intent', () => {
   it('detects a generation request in both languages', () => {
@@ -88,5 +89,31 @@ describe('tool-call normalizer', () => {
     expect(extractToolCalls(leaked, known)).toEqual([]);
     const real = 'Done.\n```json\n{"name":"run_command","arguments":{"command":"ls"}}\n```';
     expect(stripToolCallText(real, known)).toBe('Done.');
+  });
+});
+
+describe('conversational turns', () => {
+  it('answers greetings without touching tools', () => {
+    for (const message of ['halo', 'Hai!', 'selamat pagi', 'makasih ya', 'apa kabar?', 'siapa kamu?']) {
+      expect(isConversationalTurn(message)).toBe(true);
+    }
+  });
+
+  it('never short-circuits real work', () => {
+    for (const message of [
+      'buatkan landing page',
+      'perbaiki bug di navbar',
+      'halo, tolong buat halaman login',
+      'run the build and fix it',
+      'gambar kucing oranye',
+    ]) {
+      expect(isConversationalTurn(message)).toBe(false);
+    }
+  });
+
+  it('refuses the third identical command', () => {
+    expect(isRepeatedCommand('npm run build', ['npm run build'])).toBe(false);
+    expect(isRepeatedCommand('npm run build', ['npm run build', 'npm  run  build'])).toBe(true);
+    expect(isRepeatedCommand('npm test', ['npm run build', 'npm run build'])).toBe(false);
   });
 });

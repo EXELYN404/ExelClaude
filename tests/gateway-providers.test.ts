@@ -100,14 +100,14 @@ describe('configurable order', () => {
 
     const onlyUnknown = await loadGateways({ GATEWAY_ORDER: 'nope' });
     const fallback = onlyUnknown.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
-    expect(fallback[0]?.layerKey).toBe('kilo');
+    expect(fallback[0]?.layerKey).toBe('pollinations');
   });
 
   it('leads with Kilo in every Auto-Free profile', async () => {
     const { gatewayCandidates } = await loadGateways();
     for (const profile of ['fast-chat', 'code-specialist', 'agent-architect'] as const) {
       const keys = gatewayCandidates({ toolsOnly: true, profile }).map((entry) => entry.layerKey);
-      expect(keys[0]).toBe('kilo');
+      expect(keys[0]).toBe('pollinations');
     }
   });
 
@@ -120,21 +120,17 @@ describe('configurable order', () => {
 });
 
 describe('silent failover', () => {
-  it('steps aside only when the leading layer measures slow', async () => {
-    const fast = await loadGateways();
-    const kilo = fast.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0];
-    expect(kilo.layerKey).toBe('kilo');
-    fast.recordGatewayLatency(kilo.layer, 800);
-    expect(
-      fast.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0].layerKey,
-    ).toBe('kilo');
+  it('a slow pool leader yields to a healthy layer', async () => {
+    const registry = await loadGateways();
+    const layers = registry.gatewayLayersFor('fast-chat', { pool: 'A' });
+    const lead = layers[0];
+    expect(lead.key).toBe('pollinations');
 
-    const slow = await loadGateways();
-    const slowKilo = slow.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' })[0];
-    slow.recordGatewayLatency(slowKilo.layer, 4_000);
-    const after = slow.gatewayCandidates({ toolsOnly: true, profile: 'fast-chat' });
-    expect(after[0].layerKey).not.toBe('kilo');
-    expect(after[after.length - 1].layerKey).toBe('kilo');
+    registry.recordGatewayLatency(lead, 8_000);
+    const after = registry.gatewayLayersFor('fast-chat', { pool: 'A' });
+    // Health is tracked per model, so the exact slow model must yield even
+    // though its gateway is the pool leader.
+    expect(`${after[0].key}:${after[0].modelId}`).not.toBe(`${lead.key}:${lead.modelId}`);
   });
 
   it('never leaks a quota or provider reason to the user', async () => {

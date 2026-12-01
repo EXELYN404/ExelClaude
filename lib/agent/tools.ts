@@ -13,6 +13,7 @@ import { syntaxCheck } from './syntax-check';
 import { isRiskyCommand } from '@/lib/chat/commands';
 import { TurnVerification } from './verification';
 import { compactToolOutput } from './compaction';
+import { isRepeatedCommand } from './conversational';
 import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
 
 /**
@@ -131,6 +132,9 @@ export function createAgentTools(
       }
     };
 
+  // The same failing command run three times is a stuck model, not a retry.
+  const commandHistory: string[] = [];
+
   const tools = {
     list_files: tool({
       description: 'List files and directories in the project workspace.',
@@ -217,6 +221,9 @@ export function createAgentTools(
       ),
       execute: wrap('run_command', async ({ command }) => {
         if (!callbacks.runCommand) throw new Error('Command execution is not available');
+        if (isRepeatedCommand(command, commandHistory)) {
+          return `ERROR: "${command}" sudah dijalankan ${commandHistory.filter((entry) => entry.trim() === command.trim()).length}x tanpa hasil berbeda. Jangan ulangi perintah yang sama — ubah pendekatannya, baca file yang relevan, atau jelaskan kendalanya ke pengguna.`;
+        }
         if (callbacks.requestApproval && isRiskyCommand(command)) {
           const approved = await callbacks.requestApproval({
             tool: 'run_command',
@@ -224,6 +231,7 @@ export function createAgentTools(
           });
           if (!approved) return `Cancelled: the user rejected running "${command}".`;
         }
+        commandHistory.push(command);
         const result = await callbacks.runCommand(command);
         callbacks.verification?.noteCommand(command, result.exitCode ?? 1, result.output);
         const header = result.status === 'done' ? `exit code ${result.exitCode}` : result.status;

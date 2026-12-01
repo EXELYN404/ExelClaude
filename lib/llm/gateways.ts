@@ -376,6 +376,9 @@ export function gatewayLayersFor(
   // chain behind it, so an exhausted pool cascades instead of failing.
   const poolRank = (layer: GatewayLayer): number => {
     if (!options.pool) return 0;
+    // A pool leads, but a pool member that measured slow yields to whoever is
+    // healthy: preferred is not the same as regardless of evidence.
+    if (layerSlow(layer)) return 3;
     if (!servesPool(layer.pools, options.pool)) return 2;
     const index = POOL_LEAD[options.pool].indexOf(layer.key);
     return index < 0 ? 1 : 0;

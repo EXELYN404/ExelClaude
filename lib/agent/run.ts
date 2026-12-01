@@ -16,6 +16,7 @@ import { createMessage } from '@/lib/services/message';
 import { isImageRequest } from '@/lib/llm/image-intent';
 import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
 import { selectPool } from '@/lib/llm/pools';
+import { isConversationalTurn } from './conversational';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
 import { createRealtimeMessage, serializeMessage } from '@/lib/serializers/chat';
@@ -568,13 +569,16 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // A pinned Zen model keeps its first slot while healthy; the rest of the
     // chain is untouched, so a 429 on it still falls through to every fallback.
     const pinnedUpstream = wantsExelyn ? parseExelynFreeUpstream(requested) : null;
+    // "halo" is a conversation, not a task: no tools means no build, no
+    // verification retry loop, one step, one short answer.
+    const conversational = !isChatMode && isConversationalTurn(instruction);
     const turnPool = selectPool({
       mode: isChatMode ? 'chat' : 'agent',
       hasImages,
       codeIntent: brainProfile === 'code-specialist',
     });
     const gatewayChain = gatewayCandidates({
-      toolsOnly: !isChatMode,
+      toolsOnly: !isChatMode && !conversational,
       profile: brainProfile,
       vision: hasImages,
       preferModelId: pinnedUpstream,
@@ -648,7 +652,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       }
     }
     mark('context');
-    const systemPrompt = composeSystem(isChatMode ? 'chat' : 'agent', contextBlocks);
+    if (conversational) {
+      contextBlocks.push(
+        '## This turn is small talk\nAnswer in one or two short sentences. Do not call tools, do not run builds or commands, and do not describe the project state.',
+      );
+    }
+    const systemPrompt = conversational
+      ? composeSystem('chat', contextBlocks)
+      : composeSystem(isChatMode ? 'chat' : 'agent', contextBlocks);
 
     // Chat answers need the thread, not the transcript: six recent messages.
     const history = await historyPromise;
@@ -864,7 +875,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           model: resolved.model,
           system: systemPrompt,
           messages: modelMessages,
-          ...(isChatMode
+          ...(isChatMode || conversational
             ? { temperature: 0.6, stopWhen: stepCountIs(1) }
             : {
                 tools,
