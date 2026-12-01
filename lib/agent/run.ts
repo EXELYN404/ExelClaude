@@ -71,6 +71,8 @@ import {
 } from '@/lib/llm/gateways';
 import { classifyGatewayFailure } from '@/lib/llm/gateway-health';
 import { MUTATING_TOOL_NAMES } from './tools';
+import { AgentEventLog } from './events';
+import { detectStuck } from './stuck';
 import { buildRepoMap, readProjectMemory } from './context';
 import { buildUserContent, type UserContentAttachment } from '@/lib/attachments/shared';
 import type { BrainProfile } from '@/lib/llm/task-intent';
@@ -108,6 +110,16 @@ export function composeAssistantContent(raw: string, nativeReasoning = ''): stri
   return `<thinking>\n${reasoning}\n</thinking>${answer ? `\n\n${answer}` : ''}`;
 }
 /** Parts that mean the model actually started working, not just connected. */
+function toolTarget(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const record = input as Record<string, unknown>;
+  for (const key of ['path', 'command', 'query', 'pattern', 'url']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
 const WORK_PART_TYPES = new Set(['reasoning-delta', 'text-delta', 'tool-call', 'tool-input-start']);
 
 /** Chat keeps a short tail of the conversation so the payload stays tiny. */
@@ -725,6 +737,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       // Only a `finish` that survived the verification gate ends the loop; a
       // refused one hands the failing output back to the model instead.
       let finishAccepted = false;
+      const agentEvents = new AgentEventLog();
+      const pendingTargets = new Map<string, string | undefined>();
       const tools = isChatMode ? undefined : createAgentTools(agentWorkspace, {
         verification,
         onFinishAccepted: () => {
@@ -734,6 +748,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           if (name !== 'finish') {
             productiveToolCount += 1;
             toolCallCount += 1;
+            pendingTargets.set(name, toolTarget(input));
+            agentEvents.action(name, pendingTargets.get(name));
           }
           if (MUTATING_TOOL_NAMES.has(name)) mutatingToolCount += 1;
           publishStatus(projectId, requestId, 'running', `Running ${name}…`);
@@ -753,6 +769,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
         onToolFinish: async (name, output, isError) => {
+          if (name !== 'finish') {
+            agentEvents.observation(name, pendingTargets.get(name), !isError);
+            const stuck = detectStuck(agentEvents.all());
+            if (stuck.isStuck) {
+              finishSummary = finishSummary ?? `Stopped early (${stuck.pattern}): ${stuck.hint}`;
+              finishAccepted = true;
+              publishStatus(projectId, requestId, 'running', `Stopping: ${stuck.hint}`);
+            }
+          }
           if (name === 'finish' && !isError && !output.startsWith(VERIFICATION_GATE_MARKER)) {
             finishSummary = output.trim() || null;
           }
