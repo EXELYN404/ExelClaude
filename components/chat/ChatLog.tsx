@@ -12,6 +12,7 @@ import { Brain } from 'lucide-react';
 import ToolResultItem from './ToolResultItem';
 import ThinkingSection from './ThinkingSection';
 import { normalizeThinkingMarkup } from '@/lib/chat/thinking';
+import { useTranslation } from '@/contexts/I18nContext';
 import type { ChatMessage, RealtimeEvent, RealtimeStatus } from '@/types';
 import { toChatMessage, normalizeChatContent } from '@/lib/serializers/client/chat';
 import { toRelativePath } from '@/lib/utils/path';
@@ -1192,6 +1193,7 @@ interface ChatLogProps {
 }
 
 export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage, onFileStream, onTurnContinuing }: ChatLogProps) {
+  const { t } = useTranslation();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [selectedLog, setSelectedLog] = useState<LogEntry | null>(null);
@@ -2936,9 +2938,28 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
             toolMessageKey != null
               ? (nextExpanded: boolean) => handleToolMessageToggle(message, toolMessageKey, nextExpanded)
               : undefined;
+          // Agent steps share one vertical rail so the turn reads as a timeline
+          // instead of a stack of unrelated cards. Prose stays full width.
+          const isStepRow =
+            isToolMessage ||
+            (messageMetadata as Record<string, unknown> | null)?.kind === 'verification' ||
+            (messageMetadata as Record<string, unknown> | null)?.kind === 'skills';
 
           return (
-            <div className="mb-5" key={reactKey}>
+            <div
+              className={
+                isStepRow
+                  ? "relative mb-1.5 pl-6 before:absolute before:left-[7px] before:top-2 before:bottom-0 before:w-px before:bg-white/[0.08] before:content-['']"
+                  : 'mb-5'
+              }
+              key={reactKey}
+            >
+              {isStepRow ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-[3px] top-3.5 h-[9px] w-[9px] rounded-full border border-white/25 bg-[#0B0B0E]"
+                />
+              ) : null}
                 {message.role === 'user' ? (
                   // User message - boxed on the right
                   <div className="flex justify-end">
@@ -3150,7 +3171,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                       const streaming = Boolean(message.isStreaming && !message.isFinal);
                       const body = renderContentWithThinking(messageText, streaming);
                       const metaBits = [
-                        isAgentTurn && stepCount > 0 ? `${stepCount} step${stepCount === 1 ? '' : 's'}` : null,
+                        isAgentTurn && stepCount > 0 ? `${stepCount} ${t('agent.steps')}` : null,
                         durationMs ? `${Math.max(1, Math.round(durationMs / 1000))}s` : null,
                       ].filter(Boolean) as string[];
 
@@ -3176,7 +3197,15 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                               </span>
                             )}
                           </div>
-                          <div className="text-[13.5px] leading-[1.75] text-zinc-100">{body}</div>
+                          <div
+                            className={
+                              isAgentTurn
+                                ? 'rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-2.5 text-[13.5px] leading-[1.75] text-zinc-100'
+                                : 'text-[13.5px] leading-[1.75] text-zinc-100'
+                            }
+                          >
+                            {body}
+                          </div>
                         </div>
                       );
                     })()}
