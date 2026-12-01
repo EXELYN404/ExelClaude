@@ -15,7 +15,19 @@ import { toRelativePath } from '@/lib/utils/path';
 
 const BASE_MARKDOWN_COMPONENTS = {
   p: ({ children }: { children?: React.ReactNode }) => (
-    <p className="mb-2 last:mb-0 break-words">{children}</p>
+    <p className="mb-3 last:mb-0 break-words">{children}</p>
+  ),
+  h1: ({ children }: { children?: React.ReactNode }) => (
+    <h1 className="mb-2 mt-4 text-base font-semibold text-zinc-50 first:mt-0">{children}</h1>
+  ),
+  h2: ({ children }: { children?: React.ReactNode }) => (
+    <h2 className="mb-2 mt-4 text-[15px] font-semibold text-zinc-50 first:mt-0">{children}</h2>
+  ),
+  h3: ({ children }: { children?: React.ReactNode }) => (
+    <h3 className="mb-1.5 mt-3 text-sm font-semibold text-zinc-100 first:mt-0">{children}</h3>
+  ),
+  blockquote: ({ children }: { children?: React.ReactNode }) => (
+    <blockquote className="my-3 border-l-2 border-white/15 pl-3 text-zinc-400">{children}</blockquote>
   ),
   strong: ({ children }: { children?: React.ReactNode }) => (
     <strong className="font-medium">{children}</strong>
@@ -29,18 +41,18 @@ const BASE_MARKDOWN_COMPONENTS = {
     if (language) {
       return <CodeBlock code={text} language={language} label={language} className="my-2" maxHeight={420} />;
     }
-    return <code className="bg-zinc-900 px-2 py-1 rounded text-xs font-mono">{children}</code>;
+    return <code className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[12px] text-zinc-200">{children}</code>;
   },
   // Fenced blocks are already wrapped by the `code` override above.
   pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   ul: ({ children }: { children?: React.ReactNode }) => (
-    <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
+    <ul className="mb-3 list-disc space-y-1 pl-5 marker:text-zinc-600">{children}</ul>
   ),
   ol: ({ children }: { children?: React.ReactNode }) => (
-    <ol className="list-decimal list-inside mb-2 space-y-1">{children}</ol>
+    <ol className="mb-3 list-decimal space-y-1 pl-5 marker:text-zinc-600">{children}</ol>
   ),
   li: ({ children }: { children?: React.ReactNode }) => (
-    <li className="mb-1 break-words">{children}</li>
+    <li className="break-words leading-[1.7]">{children}</li>
   ),
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-2 max-w-full overflow-x-auto rounded-lg border border-zinc-800">
@@ -2915,12 +2927,12 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
               : undefined;
 
           return (
-            <div className="mb-4" key={reactKey}>
+            <div className="mb-5" key={reactKey}>
                 {message.role === 'user' ? (
                   // User message - boxed on the right
                   <div className="flex justify-end">
-                    <div className="max-w-[80%] bg-zinc-800 rounded-lg px-4 py-3">
-                      <div className="text-sm text-zinc-100 break-words">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md border border-white/[0.07] bg-[#1A1A20] px-3.5 py-2.5">
+                      <div className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.7] text-zinc-100">
                         {(() => {
                           const cleanedMessage = cleanUserMessage(messageText);
                           
@@ -3111,28 +3123,34 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                       const durationMs = typeof turnMeta.durationMs === 'number' ? turnMeta.durationMs : null;
                       const streaming = Boolean(message.isStreaming && !message.isFinal);
                       const body = renderContentWithThinking(messageText, streaming);
-
-                      if (!isAgentTurn) {
-                        return (
-                          <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-sm leading-relaxed text-zinc-100">
-                            {body}
-                          </div>
-                        );
-                      }
+                      const metaBits = [
+                        isAgentTurn && stepCount > 0 ? `${stepCount} step${stepCount === 1 ? '' : 's'}` : null,
+                        durationMs ? `${Math.max(1, Math.round(durationMs / 1000))}s` : null,
+                      ].filter(Boolean) as string[];
 
                       return (
-                        <div className="border-l border-white/10 pl-3">
-                          <div className="mb-1.5 flex items-center gap-2 text-[11px] text-zinc-500">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/70" />
-                            <span className="font-medium text-zinc-300">EXELYN</span>
-                            <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">agent</span>
-                            <span className="ml-auto tabular-nums">
-                              {stepCount > 0 ? `${stepCount} step${stepCount === 1 ? '' : 's'}` : ''}
-                              {stepCount > 0 && durationMs ? ' · ' : ''}
-                              {durationMs ? `${Math.max(1, Math.round(durationMs / 1000))}s` : ''}
+                        <div className="group/turn">
+                          <div className="mb-1.5 flex items-center gap-2">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-[9px] font-semibold tracking-tight text-zinc-300">
+                              EX
                             </span>
+                            <span className="text-xs font-semibold text-zinc-200">EXELYN</span>
+                            <span
+                              className={`rounded border px-1.5 py-px text-[9px] font-medium uppercase tracking-[0.14em] ${
+                                isAgentTurn
+                                  ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300/90'
+                                  : 'border-white/10 bg-white/[0.04] text-zinc-400'
+                              }`}
+                            >
+                              {isAgentTurn ? 'agent' : 'chat'}
+                            </span>
+                            {metaBits.length > 0 && (
+                              <span className="ml-auto text-[11px] tabular-nums text-zinc-600">
+                                {metaBits.join(' · ')}
+                              </span>
+                            )}
                           </div>
-                          <div className="text-sm leading-relaxed text-zinc-100">{body}</div>
+                          <div className="text-[13.5px] leading-[1.75] text-zinc-100">{body}</div>
                         </div>
                       );
                     })()}
