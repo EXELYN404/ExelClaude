@@ -515,7 +515,7 @@ async function startDevServer(sandbox: Sandbox): Promise<void> {
       cmd: 'bash',
       args: [
         '-lc',
-        `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; nohup npm run dev > ${DEV_LOG} 2>&1 &`,
+        `pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; nohup npm run dev > ${DEV_LOG} 2>&1 &`,
       ],
       detached: true,
     })
@@ -604,7 +604,7 @@ export async function startPreview(projectId: string, force = false): Promise<Sa
           cmd: 'bash',
           args: [
             '-lc',
-            `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; rm -f ${INSTALL_EXIT} ${INSTALL_STARTED}; true`,
+            `pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; rm -f ${INSTALL_EXIT} ${INSTALL_STARTED}; true`,
           ],
           timeoutMs: 20_000,
         })
@@ -651,7 +651,7 @@ export async function stopPreview(projectId: string): Promise<void> {
       cmd: 'bash',
       args: [
         '-lc',
-        `rm -f ${PREVIEW_WANT}; pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; true`,
+        `rm -f ${PREVIEW_WANT}; pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; true`,
       ],
       timeoutMs: 15_000,
     })
