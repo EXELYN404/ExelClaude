@@ -22,6 +22,7 @@ sandbox hilang, ambil ulang dari dashboard Vercel (atau `vercel env pull`).
 
 ```bash
 npm ci                 # install + prisma generate (postinstall)
+npm run env:restore    # bangun ulang .env.local + role DB dev (butuh SUPABASE_ACCESS_TOKEN + VERCEL_TOKEN)
 npm run doctor         # laporan: node, deps, env, migrasi DB, git, dev server, prod
 npm run dev:bg         # dev server di port 12000 (nohup, log /tmp/dev-12000.log)
 npm run dev:status     # cek server + /login
@@ -44,18 +45,35 @@ npm run deploy:prod    # deploy production (butuh VERCEL_TOKEN)
    npm ci
    ```
 
-3. Kembalikan env. Pilih salah satu:
+3. Kembalikan env dengan satu perintah:
 
    ```bash
-   # a) dari dashboard Vercel: Settings → Environment Variables → salin ke .env.local
-   # b) lewat CLI (butuh token)
-   npx vercel env pull .env.local --environment=production --token "$VERCEL_TOKEN" --scope exelynbooks-2481
+   npm run env:restore    # butuh SUPABASE_ACCESS_TOKEN + VERCEL_TOKEN
    ```
 
-   Minimal yang harus ada: `DATABASE_URL`, `DIRECT_URL`, `ENCRYPTION_KEY`,
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `LLM_*`, `GITHUB_OAUTH_*`, `NEXT_PUBLIC_APP_URL`.
-   Opsional: `ADMIN_USER_IDS` / `ADMIN_EMAILS` untuk akses Usage lintas akun.
+   Script `scripts/restore-env.py` mengambil yang bisa diambil dan mencetak
+   sisanya sebagai daftar "masih perlu dari dashboard":
+
+   - yang **bisa** dipulihkan otomatis: `NEXT_PUBLIC_SUPABASE_URL/ANON_KEY`,
+     `SUPABASE_SERVICE_ROLE_KEY` (Management API, `api-keys?reveal=true`),
+     semua env Vercel bertipe *encrypted* (`GITHUB_TOKEN`, `GEMINI_API_KEY`,
+     `SAMBANOVA_API_KEY`, `LLM_GATEWAY_API_KEY`, `DEFAULT_USER_QUOTA_TOKENS`),
+     plus `DATABASE_URL`/`DIRECT_URL` lewat role `exelyn_dev` yang password-nya
+     di-reset script (kredensial `postgres` produksi tidak disentuh).
+   - yang **tidak bisa**: env Vercel bertipe *sensitive* — API menolak
+     mengembalikan nilainya (`ENCRYPTION_KEY`, `OPENROUTER_API_KEY`,
+     `OPENCODE_API_KEY`, `GROQ_API_KEY`, `KILO_API_KEY`, `MISTRAL_API_KEY`,
+     `ZAI_API_KEY`, `CLOUDFLARE_*`, `GITHUB_OAUTH_*`). Simpan salinan nilai ini
+     di password manager supaya bisa ditempel lagi.
+   - `ENCRYPTION_KEY` selalu dibuat baru, jadi data terenkripsi lama (kunci API
+     user di `user_credentials`) tidak bisa dibaca dari sandbox. Isi nilai asli
+     kalau memang perlu membaca baris lama.
+
+   Catatan host DB: pooler proyek ini ada di `aws-1-ap-southeast-1.pooler
+   .supabase.com` (bukan `aws-0`; `aws-0` menjawab TCP lalu menutup koneksi).
+   Pooler transaksi memakai `search_path` dari URL, jadi `DATABASE_URL` wajib
+   berakhir `&schema=public`, kalau tidak Prisma mencari tabel di schema default
+   role dan dapat `42P01`.
 
 4. Cek semuanya:
 
@@ -64,6 +82,10 @@ npm run deploy:prod    # deploy production (butuh VERCEL_TOKEN)
    ```
 
    Harus berakhir `doctor: all good`, termasuk "Database schema is up to date!".
+   Kalau `migrate status` bilang `FATAL: (ECIRCUITBREAKER) too many
+   authentication failures`, itu Supavisor yang memblokir sementara karena
+   percobaan login salah beruntun — tunggu beberapa menit, jangan ganti
+   password lagi.
    Kalau ada migrasi baru: `npm run db:deploy`.
 
 5. Nyalakan dev server dan buka lewat work host:
