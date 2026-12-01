@@ -39,6 +39,7 @@ import { requestApproval } from '@/lib/services/approvals';
 import { runCommand as runSandboxCommand } from '@/lib/sandbox/vercel';
 import { withSandboxMirror } from '@/lib/workspace/sandbox-mirror';
 import { TurnVerification, VERIFICATION_GATE_MARKER, isVerificationCommand } from './verification';
+import { renderSkillInstructions, selectSkills, summarizeSkills, type SkillMatch } from './skills';
 import {
   EXELYN_FREE_MODEL_ID,
   EXELYN_FREE_MODEL_NAME,
@@ -361,6 +362,34 @@ async function publishVerification(
 }
 
 /**
+ * Publishes the skills that were injected this turn, so the transcript shows
+ * which installed definitions the agent is following.
+ */
+async function publishActiveSkills(
+  projectId: string,
+  requestId: string,
+  matches: SkillMatch[],
+): Promise<void> {
+  try {
+    const message = await createMessage({
+      projectId,
+      role: 'assistant',
+      messageType: 'tool_use',
+      content: `Skill aktif: ${matches.map((match) => match.name).join(', ')}`,
+      metadata: {
+        toolName: 'skills',
+        kind: 'skills',
+        skills: summarizeSkills(matches),
+      },
+      requestId,
+    });
+    streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
+  } catch (error) {
+    console.warn('[Agent] Could not publish active skills:', error);
+  }
+}
+
+/**
  * Bookkeeping must never keep a turn open: a slow GitHub sync or a stalled
  * database round trip used to leave the activity chip spinning after the
  * answer had already been rendered.
@@ -556,6 +585,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     } else {
       const githubState = await githubStatePromise;
       if (githubState) contextBlocks.push(buildGithubContext(githubState));
+    }
+    if (!isChatMode) {
+      const activeSkills = selectSkills({ message: instruction });
+      const skillBlock = renderSkillInstructions(activeSkills);
+      if (skillBlock) {
+        contextBlocks.push(skillBlock);
+        void publishActiveSkills(projectId, requestId, activeSkills);
+      }
     }
     mark('context');
     const systemPrompt = composeSystem(isChatMode ? 'chat' : 'agent', contextBlocks);

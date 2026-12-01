@@ -7,6 +7,7 @@ EXELYN AI (ExelClaude) — Next.js 15 + Supabase + Prisma multi-tenant AI app bu
 - `npm run env:restore` — rebuild `.env.local` (and the `exelyn_dev` DB role) after a sandbox recycle; needs `SUPABASE_ACCESS_TOKEN` + `VERCEL_TOKEN`. Sensitive Vercel vars stay write-only, so `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`, `ENCRYPTION_KEY` and `GITHUB_OAUTH_*` must be pasted back by hand.
 - `npm run dev:bg` / `dev:status` / `dev:stop` — dev server on port 12000, detached with `setsid` + pidfile (the work-host proxy only forwards 12000/12001; port 3000 answers locally but 502s through the proxy).
 - `npm run doctor` — node, deps, `.env.local` keys, `prisma migrate status`, git, dev server, production probe.
+- `npm run skills:build` — regenerate `lib/agent/skills/registry.generated.ts` from `.agents/skills/**/SKILL.md`; `build` runs it automatically.
 - `npm run type-check`, `npm run build`; local prod build without clobbering dev: `NEXT_DIST_DIR=.next-prod npm run build`.
 - `npm run test:unit` — no database needed (this is what CI runs); `npm test` — full suite, needs `DATABASE_URL`.
 - `npm run verify` — type-check + test:unit + build.
@@ -50,6 +51,15 @@ call after an edit is refused until a build/type check has passed since the last
 write (max 3 refusals), and the refusal text carries the compiler output back to
 the model. Each verification run is published as a `kind: 'verification'`
 message and rendered by `components/chat/VerificationCard.tsx`.
+
+## Agent skills
+
+`npx skills add <github-url> -y` installs into `.agents/skills/` and records the source in `skills-lock.json`.
+A server bundle cannot read repo files at runtime, so `scripts/build-skills.mjs` inlines every `SKILL.md`
+into `lib/agent/skills/registry.generated.ts` (committed; regenerate after installing). Agent-mode turns
+call `selectSkills()` in `lib/agent/run.ts`, inject the matched definitions into the system prompt, and
+publish a `kind: 'skills'` message that renders as the i18n skill chip (`chat.skills.*`, no emoji).
+`GET /api/skills?q=` lists what is installed and what a query would match.
 
 ## Known constraints
 

@@ -95,3 +95,7 @@ release/
 # python
 __pycache__/
 *.pyc
+
+# alternate Next build dirs used for verification
+.next-verify/
+.next-build/

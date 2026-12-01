@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "next dev",
     "dev:preview": "NODE_OPTIONS=--max-old-space-size=3072 next dev -H 0.0.0.0 -p 3000",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && npm run skills:build && next build",
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
+    "skills:build": "node scripts/build-skills.mjs",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -25,7 +26,7 @@
     "doctor": "bash scripts/doctor.sh",
     "env:restore": "python3 scripts/restore-env.py",
     "save": "bash scripts/save.sh",
-    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/usage-labels.test.ts tests/cli-models.test.ts tests/vision-readers.test.ts tests/admin.test.ts tests/usage.test.ts tests/edit-match.test.ts tests/task-intent.test.ts tests/system.test.ts tests/gateway-providers.test.ts tests/verification.test.ts tests/greetings.test.ts",
+    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/usage-labels.test.ts tests/cli-models.test.ts tests/vision-readers.test.ts tests/admin.test.ts tests/usage.test.ts tests/edit-match.test.ts tests/task-intent.test.ts tests/system.test.ts tests/gateway-providers.test.ts tests/verification.test.ts tests/greetings.test.ts tests/skills.test.ts",
     "verify": "npm run type-check && npm run test:unit && npm run build",
     "deploy:prod": "bash scripts/deploy.sh"
   },

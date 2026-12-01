@@ -1,6 +1,7 @@
 "use client";
 import { AgentToolCard } from './AgentToolCard';
 import { VerificationCard, type VerificationState } from './VerificationCard';
+import { ActiveSkills } from './ActiveSkills';
 import { CodeBlock } from '@/components/code/CodeBlock';
 import React, { useEffect, useState, useRef, ReactElement, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -3090,6 +3091,9 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                           messageMetadata && typeof (messageMetadata as Record<string, unknown>).toolName === 'string'
                             ? ((messageMetadata as Record<string, unknown>).toolName as string)
                             : null;
+                        if ((messageMetadata as Record<string, unknown> | null)?.kind === 'skills') {
+                          return <ActiveSkills metadata={(messageMetadata ?? null) as Record<string, unknown> | null} />;
+                        }
                         if ((messageMetadata as Record<string, unknown> | null)?.kind === 'verification') {
                           const meta = (messageMetadata ?? {}) as Record<string, unknown>;
                           const state = (meta.state as VerificationState | undefined) ?? 'running';
