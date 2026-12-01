@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { generateText, stepCountIs, tool } from 'ai';
+import { generateText, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth/guards';
 import { gatewayCandidates } from '@/lib/llm/gateways';
@@ -56,6 +56,27 @@ export async function GET(request: NextRequest) {
           text = { ok: false, ms: Date.now() - started, error: scrub(error) };
         }
 
+        // The agent streams; a gateway can pass generateText and still break
+        // once the answer is a stream with tool calls in it.
+        let stream: { ok: boolean; calls: number; ms: number; error?: string } = { ok: false, calls: 0, ms: 0 };
+        const streamStarted = Date.now();
+        try {
+          const result = streamText({
+            model,
+            ...(heavy ? { system: 'Kamu adalah agen build. '.repeat(700) } : {}),
+            prompt: 'Tulis file hello.txt berisi "halo" memakai tool write_file.',
+            tools: writeTool,
+            stopWhen: stepCountIs(2),
+            maxOutputTokens: 128,
+            abortSignal: AbortSignal.timeout(20_000),
+          });
+          await result.consumeStream();
+          const calls = await result.toolCalls;
+          stream = { ok: true, calls: calls?.length ?? 0, ms: Date.now() - streamStarted };
+        } catch (error) {
+          stream = { ok: false, calls: 0, ms: Date.now() - streamStarted, error: scrub(error) };
+        }
+
         const toolStarted = Date.now();
         let tools: { ok: boolean; calls: number; ms: number; error?: string } = { ok: false, calls: 0, ms: 0 };
         try {
@@ -75,7 +96,7 @@ export async function GET(request: NextRequest) {
           tools = { ok: false, calls: 0, ms: Date.now() - toolStarted, error: scrub(error) };
         }
 
-        return { layer: candidate.layerKey, model: candidate.modelId, text, tools };
+        return { layer: candidate.layerKey, model: candidate.modelId, text, tools, stream };
       }),
     );
 
