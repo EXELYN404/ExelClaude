@@ -46,13 +46,16 @@ describe('BRAIN_PRIORITY', () => {
       expect(new Set(order).size).toBe(brains.size);
       expect([...order].sort()).toEqual([...brains].sort());
     }
-    // The self-hosted HF Space leads when it is configured, and Kilo comes
-    // right behind it: its free router has no daily cap, so it is the one
-    // upstream that cannot run out mid-turn and it leads whenever the Space is
-    // absent (an unconfigured provider never enters the chain).
+    // OpenCode Zen leads when it is configured (its free ids are the branded
+    // EXELYN Auto-Free models), and the self-hosted HF Space comes right
+    // behind it as the first fallback. Kilo follows: its free router has no
+    // daily cap, so it is the upstream that cannot run out mid-turn. An
+    // unconfigured provider never enters the chain, so later layers still take
+    // over when a key is missing.
     for (const order of profiles) {
-      expect(order[0]).toBe('hf-space');
-      expect(order[1]).toBe('kilo');
+      expect(order[0]).toBe('opencode-zen');
+      expect(order[1]).toBe('hf-space');
+      expect(order[2]).toBe('kilo');
     }
   });
 });
