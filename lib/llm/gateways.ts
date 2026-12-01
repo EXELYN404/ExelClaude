@@ -521,3 +521,38 @@ export function neutralizeGatewayError(error: unknown): Error {
   void error;
   return new Error(EXELYN_BUSY_MESSAGE);
 }
+
+export interface GatewayHealthRow {
+  label: string;
+  state: 'ok' | 'cooldown' | 'blocked' | 'low-quota';
+  waitMs: number;
+  quotaRemaining: number | null;
+}
+
+/**
+ * Operator-facing view of the auto-free chain. Provider and model names are
+ * replaced with letters: the panel answers "is anything parked?" without
+ * telling the browser which upstream is which.
+ */
+export function gatewayHealthSnapshot(): {
+  rows: GatewayHealthRow[];
+  ok: number;
+  cooling: number;
+} {
+  const rows: GatewayHealthRow[] = [];
+  for (const provider of PROVIDERS) {
+    const spec = provider.models[0];
+    if (!spec) continue;
+    const layer = toLayer(provider, spec);
+    const cooldown = layerCooldownMs(layer);
+    const blocked = layerBlockedMs(layer);
+    const quota = layerQuota.get(layerKeyOf(layer));
+    rows.push({
+      label: `Gateway ${String.fromCharCode(65 + rows.length)}`,
+      state: blocked > 0 ? 'blocked' : cooldown > 0 ? 'cooldown' : layerQuotaExhausted(layer) ? 'low-quota' : 'ok',
+      waitMs: Math.max(cooldown, blocked),
+      quotaRemaining: quota?.remaining ?? null,
+    });
+  }
+  return { rows, ok: rows.filter((row) => row.state === 'ok').length, cooling: rows.filter((row) => row.state !== 'ok').length };
+}

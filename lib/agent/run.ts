@@ -72,6 +72,7 @@ import {
 import { classifyGatewayFailure } from '@/lib/llm/gateway-health';
 import { MUTATING_TOOL_NAMES } from './tools';
 import { compactToolHistory } from './compaction';
+import { applySummary, buildSummarizationPrompt, shouldSummarize } from './condenser';
 import { AgentEventLog } from './events';
 import { detectStuck } from './stuck';
 import { buildRepoMap, readProjectMemory } from './context';
@@ -712,8 +713,22 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     const condensedHistory = compactToolHistory(
       history.map((message) => ({ role: message.role, content: message.content })),
     );
+    let workingHistory = condensedHistory as Array<{ role: string; content: unknown }>;
+    if (shouldSummarize(workingHistory)) {
+      try {
+        const summaryModel = buildLanguageModel(config!, candidates[0].id).model;
+        const { text: recap } = await generateText({
+          model: summaryModel,
+          prompt: buildSummarizationPrompt(workingHistory),
+          maxOutputTokens: 400,
+        });
+        workingHistory = applySummary(workingHistory, recap) as typeof workingHistory;
+      } catch {
+        // Fail open: an unsummarised prompt still answers, a dropped turn does not.
+      }
+    }
     const modelMessages = [
-      ...condensedHistory,
+      ...workingHistory,
       { role: 'user' as const, content: buildUserContent(promptInstruction, promptImages, promptAttachments) },
     ] as never;
 

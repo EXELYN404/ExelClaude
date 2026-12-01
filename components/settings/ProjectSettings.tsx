@@ -8,6 +8,7 @@ import { BookOpen } from 'lucide-react';
 import { SettingsModal } from './SettingsModal';
 import { GeneralSettings } from './GeneralSettings';
 import { AIAssistantSettings } from './AIAssistantSettings';
+import { GatewayHealthPanel } from './GatewayHealthPanel';
 import { EnvironmentSettings } from './EnvironmentSettings';
 import { ServiceSettings } from './ServiceSettings';
 import { KnowledgeSettings } from './KnowledgeSettings';
@@ -144,7 +145,10 @@ export function ProjectSettings({
           )}
           
           {activeTab === 'ai-assistant' && (
-            <AIAssistantSettings projectId={projectId} />
+            <div className="space-y-4">
+              <AIAssistantSettings projectId={projectId} />
+              <GatewayHealthPanel />
+            </div>
           )}
           
           {activeTab === 'environment' && (
