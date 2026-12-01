@@ -1185,9 +1185,11 @@ interface ChatLogProps {
   }) => void;
   /** Emitted when the agent starts writing/editing a file, for the live stream. */
   onFileStream?: (payload: { path: string; content: string; action: 'write' | 'edit'; id: string }) => void;
+  /** The server cut the turn at the invocation deadline; the client resumes it. */
+  onTurnContinuing?: () => void;
 }
 
-export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage, onFileStream }: ChatLogProps) {
+export default function ChatLog({ projectId, onSessionStatusChange, onProjectStatusUpdate, onSseFallbackActive, onPreviewError, onPreviewSuccess, onCheckpointEvent, onAgentActivity, startRequest, completeRequest, onAddUserMessage, onFileStream, onTurnContinuing }: ChatLogProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [selectedLog, setSelectedLog] = useState<LogEntry | null>(null);
@@ -1642,6 +1644,11 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
         onPreviewSuccess?.();
       } else if (resolvedStatus === 'checkpoint_created' || resolvedStatus === 'checkpoint_restored') {
         onCheckpointEvent?.(resolvedStatus, statusData?.metadata);
+      }
+
+      if (resolvedStatus === 'continuing') {
+        setIsWaitingForResponse(false);
+        onTurnContinuing?.();
       }
 
       // `cancelled` is terminal too: the server already stopped the work.

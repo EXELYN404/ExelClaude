@@ -604,6 +604,19 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       );
     }
 
+    // Vercel Hobby kills a function at 60s. Stop the agent loop a few seconds
+    // earlier, publish what is already done, and let the client start the next
+    // slice as a fresh invocation (turn chunking).
+    const turnDeadlineMs =
+      Number(process.env.AGENT_TURN_DEADLINE_MS ?? 0) || (isChatMode ? 0 : 42_000);
+    let deadlineReached = false;
+    const deadlineHit = () => {
+      if (turnDeadlineMs <= 0) return false;
+      const hit = Date.now() - startedAt >= turnDeadlineMs;
+      if (hit) deadlineReached = true;
+      return hit;
+    };
+
     let finishSummary: string | null = null;
     let text = '';
     let nativeReasoning = '';
@@ -855,7 +868,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             ? { temperature: 0.6, stopWhen: stepCountIs(1) }
             : {
                 tools,
-                stopWhen: [stepCountIs(AGENT_MAX_STEPS), () => finishAccepted],
+                stopWhen: [stepCountIs(AGENT_MAX_STEPS), () => finishAccepted, deadlineHit],
                 temperature: 0.2,
               }),
           abortSignal: attemptAbort.signal,
@@ -1077,6 +1090,32 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     let inputTokens = 0;
     let outputTokens = 0;
+    if (deadlineReached && !finishSummary && !cancelled) {
+      const partial = composeAssistantContent(text, nativeReasoning).trim();
+      const content = `${partial ? `${partial}\n\n` : ''}⏳ Batas aman satu invocation (45 detik) tercapai. Pekerjaan yang sudah selesai tersimpan; saya lanjutkan otomatis di bagian berikutnya.`;
+      const message = await createMessage({
+        id: assistantMessageId,
+        projectId,
+        role: 'assistant',
+        messageType: 'chat',
+        content,
+        conversationId: conversationId ?? null,
+        cliSource,
+        requestId,
+        metadata: { mode, steps: toolCallCount, continuation: true, durationMs: Date.now() - startedAt },
+      });
+      streamManager.publish(projectId, {
+        type: 'message',
+        data: serializeMessage(message, { requestId, isFinal: false, isStreaming: false }),
+      });
+      publishStatus(projectId, requestId, 'continuing', 'Melanjutkan di bagian berikutnya…');
+      await Promise.all([
+        settle(() => markUserRequestAsCompleted(requestId)),
+        settle(() => updateProjectActivity(projectId)),
+      ]);
+      return;
+    }
+
     try {
       const usage = usagePromise ? await usagePromise : undefined;
       inputTokens = usage?.inputTokens ?? 0;

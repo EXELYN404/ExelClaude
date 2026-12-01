@@ -2545,6 +2545,10 @@ const persistProjectPreferences = useCallback(
 
   const runActRef = useRef(runAct);
   runActRef.current = runAct;
+  // Vercel cuts a function at 60s; the server stops earlier and asks for the
+  // next slice. Five slices is far past any real task, and it stops a loop that
+  // keeps hitting the deadline without progress.
+  const continuationCountRef = useRef(0);
 
   const handleFixPreviewErrorWithAI = useCallback(async () => {
     if (!previewError || isRunning || hasActiveRequests) return;
@@ -3275,6 +3279,13 @@ const persistProjectPreferences = useCallback(
                   }));
                 }}
                 onProjectStatusUpdate={handleProjectStatusUpdate}
+                onTurnContinuing={() => {
+                  if (continuationCountRef.current >= 5) return;
+                  continuationCountRef.current += 1;
+                  void runActRef.current(
+                    'Lanjutkan pekerjaan sebelumnya dari langkah terakhir. Periksa dulu file yang sudah ada, jangan ulangi langkah yang sudah selesai, lalu selesaikan sisanya.',
+                  );
+                }}
                 startRequest={startRequest}
                 completeRequest={completeRequest}
               />
