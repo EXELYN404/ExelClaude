@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { prisma } from '@/lib/db/client';
+
 /**
  * The only workspace runtime: the Hugging Face Space `EXELYN404/exelyn-space`.
  * Its FastAPI engine exposes `/api/files/*`, `/api/terminal/exec` and
@@ -325,9 +327,25 @@ export async function runCommandStream(
   });
 }
 
-export async function syncProjectFiles(projectId: string): Promise<void> {
-  if (synced.has(projectId)) return;
+/**
+ * Pushes the project's stored files into the sandbox before a preview boots.
+ *
+ * The agent writes to Postgres; the engine only sees what is written to its own
+ * disk. Without this the preview answered "Workspace has no package.json yet"
+ * for every project the agent had just created.
+ */
+export async function syncProjectFiles(projectId: string, force = false): Promise<number> {
+  if (!force && synced.has(projectId)) return 0;
+  const rows = await prisma.projectFile.findMany({
+    where: { projectId },
+    select: { path: true, content: true },
+  });
+  const files = rows
+    .filter((row) => row.path && !IGNORED.test(row.path))
+    .map((row) => ({ path: row.path, content: row.content ?? '' }));
+  if (files.length > 0) await writeFiles(projectId, files);
   synced.add(projectId);
+  return files.length;
 }
 
 const status = (value: Partial<SandboxPreviewStatus>): SandboxPreviewStatus => ({
