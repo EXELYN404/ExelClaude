@@ -4,9 +4,17 @@ import type { LanguageModel } from 'ai';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { BRAIN_PRIORITY, type BrainLayerKey, type BrainProfile } from '@/lib/llm/task-intent';
 import { POOL_LEAD, servesPool, type ModelPools, type RoutingPool } from '@/lib/llm/pools';
-import { classifyGatewayFailure, cooldownMsFor, parseQuotaSnapshot } from '@/lib/llm/gateway-health';
+import {
+  COOLDOWN,
+  classifyGatewayFailure,
+  cooldownMsFor,
+  errorHeaders,
+  parseQuotaSnapshot,
+  retryAfterMs,
+} from '@/lib/llm/gateway-health';
 import { PROVIDERS, parseProviderList, type GatewayProvider, type ProviderModelSpec } from '@/lib/llm/providers';
 import { modelForProvider } from '@/lib/llm/providers/openai-compatible';
+import { assertFreeModelId, isFreeModelId } from '@/lib/llm/free-guard';
 import { loadGatewayState, saveGatewayState, type GatewayStateRow } from '@/lib/llm/gateway-state-store';
 
 /**
@@ -81,10 +89,13 @@ function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLay
     // An empty baseURL means the provider was never pointed at an endpoint
     // (the HF Space), so a dummy key alone must not put it in the chain.
     isConfigured: () => providerKey(provider).length > 0 && provider.baseURL.length > 0,
-    create: () =>
-      modelForProvider(provider, modelId, providerKey(provider), (headers) =>
+    create: () => {
+      // Second gate at call time: an env override cannot smuggle a paid id in.
+      assertFreeModelId(provider.key, modelId);
+      return modelForProvider(provider, modelId, providerKey(provider), (headers) =>
         recordGatewayQuota(layer, headers),
-      ),
+      );
+    },
   };
   return layer;
 }
@@ -108,8 +119,12 @@ function disabledProviders(): Set<string> {
   return new Set(parseProviderList(process.env.GATEWAY_DISABLED));
 }
 
+// A paid id can never reach the chain: the free guard runs before the layer
+// exists, so there is nothing to request and nothing to leak.
 export const GATEWAY_LAYERS: GatewayLayer[] = PROVIDERS.flatMap((provider) =>
-  provider.models.map((spec) => toLayer(provider, spec)),
+  provider.models
+    .filter((spec) => isFreeModelId(provider.key, resolveModelId(spec)))
+    .map((spec) => toLayer(provider, spec)),
 );
 
 /**
@@ -193,8 +208,15 @@ export function recordGatewayFailure(layer: GatewayLayer): void {
 const layerCooldown = new Map<string, number>();
 
 export function recordGatewayRateLimit(layer: GatewayLayer, error: unknown): void {
-  const wait = cooldownMsFor(classifyGatewayFailure(error), error);
-  layerCooldown.set(layerKeyOf(layer), Date.now() + Math.max(wait, 1_000));
+  const now = Date.now();
+  const asked = retryAfterMs(errorHeaders(error), now);
+  // A window measured in hours is a daily cap, not a per-minute burst: park the
+  // pair far longer so the rest of the chain absorbs the traffic.
+  const wait =
+    asked !== null && asked > 10 * 60_000
+      ? Math.min(asked, COOLDOWN.dailyMs)
+      : cooldownMsFor(classifyGatewayFailure(error), error);
+  layerCooldown.set(layerKeyOf(layer), now + Math.max(wait, 1_000));
   persistLayerState(layer);
 }
 
@@ -222,7 +244,17 @@ export function recordGatewayQuota(
 ): void {
   const snapshot = parseQuotaSnapshot(headers);
   if (!snapshot) return;
-  layerQuota.set(layerKeyOf(layer), { remaining: snapshot.remaining, resetAtMs: snapshot.resetAtMs });
+  const key = layerKeyOf(layer);
+  layerQuota.set(key, { remaining: snapshot.remaining, resetAtMs: snapshot.resetAtMs });
+  // Predictive switch: below two units the next call is a coin flip, so park the
+  // pair now instead of paying for the rejection. A reset that far away is a
+  // daily cap; anything sooner is a per-minute window.
+  if (snapshot.remaining !== null && snapshot.remaining < 2) {
+    const now = Date.now();
+    const until = snapshot.resetAtMs ?? now + COOLDOWN.rateLimitFallbackMs;
+    const wait = until - now;
+    layerCooldown.set(key, now + Math.max(Math.min(wait, COOLDOWN.dailyMs), 1_000));
+  }
   persistLayerState(layer);
 }
 

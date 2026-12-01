@@ -19,8 +19,10 @@ export type GatewayFailureKind =
   | 'unknown';
 
 export const COOLDOWN = {
-  /** No `Retry-After` and no quota reset: assume the door reopens soon. */
-  rateLimitFallbackMs: 20_000,
+  /** Per-minute windows: one minute is the usual bucket. */
+  rateLimitFallbackMs: 60_000,
+  /** Daily caps: a pair that ran dry for the day stays out for a quarter hour. */
+  dailyMs: 15 * 60_000,
   /** A provider that needs credits or a new key stays out for a while. */
   billingMs: 10 * 60_000,
   authMs: 10 * 60_000,
@@ -29,7 +31,7 @@ export const COOLDOWN = {
   timeoutMs: 30_000,
   unavailableMs: 15_000,
   /** Cap for anything a provider asks us to wait. */
-  maxWaitMs: 5 * 60_000,
+  maxWaitMs: 15 * 60_000,
 } as const;
 
 type HeaderBag = Headers | Record<string, string> | undefined | null;

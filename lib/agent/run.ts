@@ -733,7 +733,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       { role: 'user' as const, content: buildUserContent(promptInstruction, promptImages, promptAttachments) },
     ] as never;
 
-    const maxAttempts = Math.min(candidates.length, wantsExelyn ? 8 : 4);
+    // The chain is ordered worst-last, so a few probes are enough; twelve keeps
+    // ten parked layers from hiding a healthy one further down.
+    const maxAttempts = Math.min(candidates.length, wantsExelyn ? 12 : 4);
     // One memo per turn: a rotated attempt must not re-read what the previous
     // one already read.
     const turnToolMemo: ToolMemo = new Map();

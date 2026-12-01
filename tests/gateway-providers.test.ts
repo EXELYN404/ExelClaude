@@ -71,9 +71,16 @@ describe('provider registry', () => {
   });
 
   it('lets ZAI_MODEL override the upstream model id', async () => {
-    const { gatewayCandidates } = await loadGateways({ ZAI_MODEL: 'glm-4.6' });
+    const { gatewayCandidates } = await loadGateways({ ZAI_MODEL: 'glm-4.5v' });
     const zai = gatewayCandidates({ toolsOnly: true }).find((entry) => entry.layerKey === 'zai');
-    expect(zai?.modelId).toBe('glm-4.6');
+    expect(zai?.modelId).toBe('glm-4.5v');
+  });
+
+  it('drops an override that points at a paid model', async () => {
+    // glm-4.6 bills the account, so the free guard removes the layer instead of
+    // requesting it: the zero-paid guarantee outranks convenience.
+    const { gatewayCandidates } = await loadGateways({ ZAI_MODEL: 'glm-4.6' });
+    expect(gatewayCandidates({ toolsOnly: true }).some((entry) => entry.layerKey === 'zai')).toBe(false);
   });
 
   it('never exposes the API key through a candidate', async () => {
