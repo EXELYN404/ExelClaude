@@ -158,7 +158,20 @@ function describeToolCall(name: string, input: unknown): string {
  * Tool-capable vision models are rare on free tiers, so agent turns read images
  * through a vision model first and hand the text to the coding model.
  */
-const READER_TIMEOUT_MS = 25_000;
+const READER_TIMEOUT_MS = 15_000;
+
+async function inlineImage(url: string): Promise<string> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+    const type = response.headers.get('content-type') ?? '';
+    if (!response.ok || !type.startsWith('image/')) return url;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.byteLength > 4_000_000) return url;
+    return `data:${type};base64,${bytes.toString('base64')}`;
+  } catch {
+    return url;
+  }
+}
 
 async function describeImages(
   images: Array<{ url: string; name?: string }> | undefined,
@@ -172,6 +185,9 @@ async function describeImages(
     .slice(0, 4);
   if (urls.length === 0) return null;
   const startedAt = Date.now();
+  // Providers would have to fetch our storage URL themselves, which adds a
+  // hop we cannot time out. Inlining the bytes keeps the call to one round.
+  const sources = await Promise.all(urls.map(inlineImage));
 
   for (const layer of visionLayers()) {
     try {
@@ -190,7 +206,7 @@ async function describeImages(
                   'Jelaskan gambar ini secara rinci dalam Bahasa Indonesia: objek, teks yang terlihat ' +
                   '(tulis persis), tata letak, warna, dan elemen UI bila ada. Ringkas tetapi lengkap.',
               },
-              ...urls.map((url) => ({ type: 'image' as const, image: new URL(url) })),
+              ...sources.map((source) => ({ type: 'image' as const, image: new URL(source) })),
             ],
           },
         ],

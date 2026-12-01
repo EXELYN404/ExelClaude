@@ -27,6 +27,16 @@ export const cloudflareProvider: GatewayProvider = {
       supportsTools: true,
       firstTokenBudgetMs: 6_000,
     },
+    {
+      // Reads images for the blind text brains in about a second, which no
+      // other free reader here manages; it never answers a turn itself.
+      id: '@cf/meta/llama-4-scout-17b-16e-instruct',
+      modelEnv: 'CLOUDFLARE_VISION_MODEL',
+      supportsTools: false,
+      supportsVision: true,
+      visionOnly: true,
+      firstTokenBudgetMs: 8_000,
+    },
   ],
   quotaHeaders: [],
 };
