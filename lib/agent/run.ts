@@ -147,6 +147,16 @@ function isQuotaExhausted(error: unknown): boolean {
   return /free-models-per-day|rate limit exceeded|\b429\b/i.test(message);
 }
 
+/**
+ * Only OpenRouter's free tier has a daily cap of ~50 requests; other gateways
+ * answer 429 for a per-minute window and are back in a minute. Treating their
+ * 429 as a shared quota ended the whole chain and blamed OpenRouter.
+ */
+function isOpenRouterDailyCap(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /free-models-per-day/i.test(message);
+}
+
 export interface AgentImage {
   url: string;
   name?: string;
@@ -1121,7 +1131,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         // Every free model shares one daily quota, so rotating just burns the
         // remaining time before showing the same rejection.
-        if (candidate.id !== EXELYN_FREE_MODEL_ID && isQuotaExhausted(error)) {
+        if (candidate.layerKey === 'openrouter' && isOpenRouterDailyCap(error)) {
           failureReason = QUOTA_EXHAUSTED_MESSAGE;
           break;
         }
