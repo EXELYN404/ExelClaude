@@ -39,3 +39,14 @@ export function isRepeatedCommand(command: string, history: string[]): boolean {
   const normalized = command.trim().replace(/\s+/g, ' ');
   return history.filter((entry) => entry.trim().replace(/\s+/g, ' ') === normalized).length >= MAX_IDENTICAL_COMMANDS;
 }
+
+/** A build ask: the turn must leave files behind or it did nothing. */
+const BUILD_ASK =
+  /(buat|bikin|bangun|generate|create|build|tulis|write|implement|kerjakan|susun)\b/i;
+
+export function looksLikeBuildRequest(message: string | null | undefined): boolean {
+  const text = (message ?? '').trim();
+  if (!text) return false;
+  const ask = text.split(/\s{2,}/)[0].trim();
+  return BUILD_ASK.test(ask) || BUILD_ASK.test(text.slice(0, 200));
+}

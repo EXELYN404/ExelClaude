@@ -6,10 +6,61 @@ import 'server-only';
  * `/api/preview/*` behind a bearer token. There is no browser WebContainer and
  * no in-memory fallback: when the Space is unreachable the call fails loudly.
  */
-const PREFIX = (process.env.HF_SANDBOX_PREFIX || '').replace(/\/+$/, '');
-export const HF_SANDBOX_URL = `${
-  process.env.HF_SANDBOX_URL || 'https://exelyn404-exelyn-space.hf.space'
-}`.replace(/\/+$/, '') + PREFIX;
+const BASE_URL = `${process.env.HF_SANDBOX_URL || 'https://exelyn404-exelyn-space.hf.space'}`.replace(
+  /\/+$/,
+  '',
+);
+const ENV_PREFIX = (process.env.HF_SANDBOX_PREFIX || '').replace(/\/+$/, '');
+
+/**
+ * The Space serves the sandbox engine behind Gradio, and Gradio only proxies
+ * `/gradio_api/*` to Python. A stale or empty `HF_SANDBOX_PREFIX` therefore
+ * points every call at Gradio's own SPA, which answers 200 with HTML — the
+ * request "succeeds", the JSON parse fails, and the workspace hangs.
+ *
+ * The prefix is resolved by asking each candidate for the health route and
+ * keeping the one that answers JSON, so a wrong env value degrades to a probe
+ * instead of a dead workspace.
+ */
+const PREFIX_CANDIDATES = Array.from(
+  new Set([ENV_PREFIX, '/gradio_api/sandbox', '', '/sandbox'].filter((value) => value !== null)),
+);
+
+let resolvedPrefix: { value: string; at: number } | null = null;
+const PREFIX_TTL_MS = 10 * 60_000;
+
+async function probePrefix(prefix: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${BASE_URL}${prefix}/api/health`, {
+      headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {},
+      signal: AbortSignal.timeout(8_000),
+      cache: 'no-store',
+    });
+    const type = response.headers.get('content-type') || '';
+    if (!type.includes('application/json')) return null;
+    // 401 from the engine still proves the route exists.
+    await response.arrayBuffer().catch(() => undefined);
+    return prefix;
+  } catch {
+    return null;
+  }
+}
+
+async function sandboxPrefix(): Promise<string> {
+  const now = Date.now();
+  if (resolvedPrefix && now - resolvedPrefix.at < PREFIX_TTL_MS) return resolvedPrefix.value;
+  for (const candidate of PREFIX_CANDIDATES) {
+    const found = await probePrefix(candidate);
+    if (found !== null) {
+      resolvedPrefix = { value: found, at: now };
+      return found;
+    }
+  }
+  resolvedPrefix = { value: ENV_PREFIX, at: now };
+  return ENV_PREFIX;
+}
+
+export const HF_SANDBOX_URL = `${BASE_URL}${ENV_PREFIX}`;
 const TOKEN = process.env.HF_SANDBOX_SECRET || process.env.HF_SANDBOX_TOKEN || '';
 
 export interface SandboxFile { path: string; content: string }
@@ -37,7 +88,8 @@ async function call<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`${HF_SANDBOX_URL}${path}`, {
+    const prefix = await sandboxPrefix();
+    const response = await fetch(`${BASE_URL}${prefix}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
@@ -48,6 +100,12 @@ async function call<T>(
       cache: 'no-store',
     });
     const text = await response.text();
+    // An HTML body means the request never reached the engine: fail loudly
+    // instead of trying to parse Gradio's front page as JSON.
+    if ((response.headers.get('content-type') || '').includes('text/html')) {
+      resolvedPrefix = null;
+      throw new Error(`sandbox ${path} did not reach the engine (HTML response)`);
+    }
     if (!response.ok) {
       throw new Error(`sandbox ${path} failed (${response.status}): ${text.slice(0, 200)}`);
     }
@@ -176,18 +234,93 @@ export async function runCommand(
   return { output: data.output ?? '', exitCode: data.exit_code ?? 0 };
 }
 
+/**
+ * Runs a command and hands its output to the browser as it is produced.
+ *
+ * The engine exposes the same command twice: `/api/terminal/stream` (SSE, one
+ * event per line) and `/api/terminal/exec` (one buffered response). The stream
+ * is preferred so `npm install` prints while it works; an older Space without
+ * the streaming route falls back to the buffered call instead of failing.
+ */
 export async function runCommandStream(
   projectId: string,
   command: string,
   cwd?: string,
   timeoutMs = 300_000,
 ): Promise<ReadableStream<Uint8Array>> {
-  const result = await runCommand(projectId, command, cwd, timeoutMs);
-  const body = `${result.output}${result.output.endsWith('\n') ? '' : '\n'}[exit ${result.exitCode}]\n`;
+  const encoder = new TextEncoder();
+  const prefix = await sandboxPrefix();
+  let response: globalThis.Response | null = null;
+  try {
+    response = await fetch(`${BASE_URL}${prefix}/api/terminal/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+      },
+      body: JSON.stringify({
+        project_id: projectId,
+        command,
+        cwd,
+        timeout: Math.round(timeoutMs / 1000),
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs + 20_000),
+    });
+  } catch {
+    response = null;
+  }
+
+  const contentType = response?.headers.get('content-type') ?? '';
+  if (!response || !response.ok || !response.body || contentType.includes('text/html')) {
+    const result = await runCommand(projectId, command, cwd, timeoutMs);
+    const body = `${result.output}${result.output.endsWith('\n') ? '' : '\n'}[exit ${result.exitCode}]\n`;
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(body));
+        controller.close();
+      },
+    });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
   return new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode(body));
-      controller.close();
+    async pull(controller) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          if (buffer.trim()) controller.enqueue(encoder.encode(buffer));
+          controller.close();
+          return;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() ?? '';
+        let out = '';
+        for (const event of events) {
+          const line = event.split('\n').find((row) => row.startsWith('data: '));
+          if (!line) continue;
+          try {
+            const parsed = JSON.parse(line.slice(6)) as { output?: string; exit_code?: number };
+            if (typeof parsed.output === 'string') out += parsed.output;
+            if (typeof parsed.exit_code === 'number') {
+              out += `${out.endsWith('\n') || out === '' ? '' : '\n'}[exit ${parsed.exit_code}]\n`;
+            }
+          } catch {
+            // Keep an unparsable line visible rather than dropping it.
+            out += `${line.slice(6)}\n`;
+          }
+        }
+        if (out) {
+          controller.enqueue(encoder.encode(out));
+          return;
+        }
+      }
+    },
+    async cancel() {
+      await reader.cancel().catch(() => undefined);
     },
   });
 }

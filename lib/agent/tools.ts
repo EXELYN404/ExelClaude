@@ -77,6 +77,8 @@ export interface ToolCallbacks {
   verification?: TurnVerification;
   /** Fired only when `finish` was accepted (not refused by the gate). */
   onFinishAccepted?: () => void;
+  /** Returns a refusal message when the turn should keep working instead of finishing. */
+  beforeFinish?: () => string | null;
   /** Mounts another repository's file tree into the active workspace. */
   loadRepository?: (input: { owner: string; repo: string; branch?: string | null }) => Promise<{
     fullName: string;
@@ -545,6 +547,8 @@ export function createAgentTools(
         'If you edited files, a build/type check must have passed in this turn or the call is refused.',
       inputSchema: zodSchema(z.object({ summary: z.string() })),
       execute: wrap('finish', async ({ summary }) => {
+        const refusal = callbacks.beforeFinish?.() ?? null;
+        if (refusal) return refusal;
         const gate = callbacks.verification?.gate?.() ?? null;
         if (gate) return gate;
         callbacks.onFinishAccepted?.();

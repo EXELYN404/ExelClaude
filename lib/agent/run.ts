@@ -16,7 +16,7 @@ import { createMessage } from '@/lib/services/message';
 import { isImageRequest } from '@/lib/llm/image-intent';
 import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
 import { selectPool } from '@/lib/llm/pools';
-import { isConversationalTurn } from './conversational';
+import { isConversationalTurn, looksLikeBuildRequest } from './conversational';
 import { isBillingLeak, scrubBilling } from '@/lib/llm/billing-guard';
 import { stripThinking } from '@/lib/chat/thinking';
 import { prisma } from '@/lib/db/client';
@@ -762,12 +762,26 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       // Only a `finish` that survived the verification gate ends the loop; a
       // refused one hands the failing output back to the model instead.
       let finishAccepted = false;
+      let emptyFinishRefusals = 0;
       const agentEvents = new AgentEventLog();
       const pendingTargets = new Map<string, string | undefined>();
       const tools = isChatMode ? undefined : createAgentTools(agentWorkspace, {
         verification,
         onFinishAccepted: () => {
           finishAccepted = true;
+        },
+        beforeFinish: () => {
+          // "Buatkan website" answered with two read-only calls and a summary is
+          // the classic empty turn: nothing exists to preview. Send it back to
+          // work once or twice, then let it finish so a stuck model cannot spin.
+          if (isChatMode || mutatingToolCount > 0 || emptyFinishRefusals >= 2) return null;
+          if (!looksLikeBuildRequest(instruction)) return null;
+          emptyFinishRefusals += 1;
+          return (
+            'NOTHING_WRITTEN: no file has been created or edited in this turn, so there is ' +
+            'nothing to preview. Write the files the user asked for (write_file/edit_file), then ' +
+            'run the build and only then call finish.'
+          );
         },
         onToolStart: async (name, input) => {
           if (name !== 'finish') {
@@ -1201,7 +1215,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // never reach the transcript.
     const finalText = stripThinking(composeAssistantContent(text, nativeReasoning)) ||
       stripThinking(finishSummary ?? '') ||
-      `Task completed. Workspace provider: ${workspace.provider}.`;
+      'Selesai.';
 
     const assistantMessage = await createMessage({
       id: assistantMessageId,
