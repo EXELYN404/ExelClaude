@@ -158,6 +158,8 @@ function describeToolCall(name: string, input: unknown): string {
  * Tool-capable vision models are rare on free tiers, so agent turns read images
  * through a vision model first and hand the text to the coding model.
  */
+const READER_TIMEOUT_MS = 25_000;
+
 async function describeImages(
   images: Array<{ url: string; name?: string }> | undefined,
   attachments: AgentAttachment[] | undefined,
@@ -175,6 +177,9 @@ async function describeImages(
     try {
       const { text } = await generateText({
         model: layer.create(),
+        // A reader that never answers must not hold the turn hostage; the
+        // user sees a cancelled run instead of an answer.
+        abortSignal: AbortSignal.timeout(READER_TIMEOUT_MS),
         messages: [
           {
             role: 'user',
@@ -199,7 +204,7 @@ async function describeImages(
       const kind = classifyGatewayFailure(error);
       if (kind === 'rate-limit') recordGatewayRateLimit(layer, error);
       else if (kind === 'model-missing') markGatewayModelUnavailable(layer, error);
-      else recordGatewayFailure(layer);
+      else if (!markGatewayBlocked(layer, error)) recordGatewayFailure(layer);
       console.warn(`[Agent] Vision reader ${layer.modelId} failed (${kind}):`, error);
     }
   }
