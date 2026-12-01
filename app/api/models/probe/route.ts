@@ -32,7 +32,11 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
     const limit = Math.min(6, Math.max(1, Number(url.searchParams.get('limit') ?? 3) || 3));
-    const candidates = gatewayCandidates({ toolsOnly: true });
+    const heavy = url.searchParams.get('heavy') === '1';
+    const only = url.searchParams.get('only');
+    const candidates = gatewayCandidates({ toolsOnly: true }).filter(
+      (candidate) => !only || candidate.layerKey === only,
+    );
     const slice = candidates.slice(offset, offset + limit);
 
     const results = await Promise.all(
@@ -57,6 +61,9 @@ export async function GET(request: NextRequest) {
         try {
           const answer = await generateText({
             model,
+            // A real turn carries a long system prompt; a free tier that only
+            // survives the tiny probe fails here, which is the point.
+            ...(heavy ? { system: 'Kamu adalah agen build. '.repeat(700) } : {}),
             prompt: 'Tulis file hello.txt berisi "halo" memakai tool write_file.',
             tools: writeTool,
             stopWhen: stepCountIs(2),
