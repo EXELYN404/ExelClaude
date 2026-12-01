@@ -3302,7 +3302,9 @@ const persistProjectPreferences = useCallback(
             {/* Prompt composer */}
             <div className="mx-auto mb-3 w-full max-w-[860px] shrink-0 px-3 pb-1 pt-1">
               <ApprovalPrompt projectId={projectId} active={isRunning || hasActiveRequests} />
-              <LiveActivityChip activity={agentActivity} visible />
+              {(agentActivity?.state === 'cancelled' || agentActivity?.state === 'error') && (
+                <LiveActivityChip activity={agentActivity} visible />
+              )}
               <div className="mt-1.5">
               <ChatInput
                 onSendMessage={(message, images, attachments) => {

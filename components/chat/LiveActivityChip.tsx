@@ -73,18 +73,18 @@ export default function LiveActivityChip({ activity, visible }: LiveActivityChip
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.18 }}
-          className="mb-1.5 flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] text-zinc-300"
+          className="mb-1.5 flex items-center gap-2 px-1 text-[12px] text-zinc-500"
           role="status"
           aria-live="polite"
         >
           {state === 'running' ? (
-            <Loader2 size={12} className="shrink-0 animate-spin text-emerald-400" />
+            <Loader2 size={12} className="shrink-0 animate-spin text-zinc-500" />
           ) : state === 'completed' ? (
-            <CheckCircle2 size={12} className="shrink-0 text-emerald-400" />
+            <CheckCircle2 size={12} className="shrink-0 text-zinc-500" />
           ) : state === 'cancelled' ? (
-            <Ban size={12} className="shrink-0 text-amber-400" />
+            <Ban size={12} className="shrink-0 text-zinc-500" />
           ) : (
-            <XCircle size={12} className="shrink-0 text-red-400" />
+            <XCircle size={12} className="shrink-0 text-zinc-500" />
           )}
           {state === 'running' ? (
             <span className="flex min-w-0 flex-1 items-center gap-1 text-zinc-400">

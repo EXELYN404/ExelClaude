@@ -3232,11 +3232,27 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
           </div>
         ))}
         
-        {/* Loading indicator for waiting response */}
+        {/* The reply is being written here: an assistant row with a quiet
+            thinking line, no card and no colour. */}
         {isWaitingForResponse && (
-          <div className="mb-4 w-full">
-            <div className="text-xl text-zinc-100 leading-relaxed font-bold">
-              <span className="animate-pulse">...</span>
+          <div className="mb-4 w-full" role="status" aria-live="polite">
+            <div className="mb-1.5 flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-[9px] font-semibold tracking-tight text-zinc-300">
+                EX
+              </span>
+              <span className="text-xs font-semibold text-zinc-200">EXELYN</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-[13.5px] leading-[1.75] text-zinc-400">
+              Berpikir
+              <span className="inline-flex items-end gap-[3px] pb-[3px]" aria-hidden="true">
+                {[0, 200, 400].map((delay) => (
+                  <span
+                    key={delay}
+                    className="h-[3px] w-[3px] animate-pulse rounded-full bg-zinc-500"
+                    style={{ animationDelay: `${delay}ms`, animationDuration: '1200ms' }}
+                  />
+                ))}
+              </span>
             </div>
           </div>
         )}
