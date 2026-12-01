@@ -1131,9 +1131,13 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
         // Every free model shares one daily quota, so rotating just burns the
         // remaining time before showing the same rejection.
+        // OpenRouter's free pool shares one daily cap, so its next model is
+        // rejected too — but Groq, Gemini or Zen have their own quota and must
+        // still get a turn. Skip OpenRouter, keep the message as a fallback.
         if (candidate.layerKey === 'openrouter' && isOpenRouterDailyCap(error)) {
           failureReason = QUOTA_EXHAUSTED_MESSAGE;
-          break;
+          lastError = new Error(QUOTA_EXHAUSTED_MESSAGE);
+          continue;
         }
 
         // Content already reached the client: switching models now would splice
