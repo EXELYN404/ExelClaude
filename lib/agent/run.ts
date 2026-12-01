@@ -495,6 +495,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let finishSummary: string | null = null;
     let text = '';
     let nativeReasoning = '';
+    let toolCallCount = 0;
     let resolvedModelId = candidates[0].id;
     let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
     let lastError: unknown = null;
@@ -575,7 +576,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       let stepError: unknown = null;
       const tools = isChatMode ? undefined : createAgentTools(workspace, {
         onToolStart: async (name, input) => {
-          if (name !== 'finish') productiveToolCount += 1;
+          if (name !== 'finish') {
+            productiveToolCount += 1;
+            toolCallCount += 1;
+          }
           if (MUTATING_TOOL_NAMES.has(name)) mutatingToolCount += 1;
           publishStatus(projectId, requestId, 'running', `Running ${name}…`);
           if (name === 'finish') return;
@@ -740,6 +744,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
               conversationId: conversationId ?? null,
               cliSource: 'openrouter',
               requestId,
+              metadata: { mode, steps: toolCallCount },
               isStreaming: !force,
               isFinal: force,
             }),
@@ -953,6 +958,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       conversationId: conversationId ?? null,
       cliSource,
       requestId,
+      metadata: { mode, steps: toolCallCount, durationMs: Date.now() - startedAt },
     });
 
     streamManager.publish(projectId, {
@@ -964,6 +970,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         metadata: {
           provider: servedProvider ?? 'openrouter',
           model: servedModel ?? resolvedModelId,
+          mode,
+          steps: toolCallCount,
           durationMs: Date.now() - startedAt,
           ...(deliveredFiles.length > 0 ? { files: deliveredFiles } : {}),
         },

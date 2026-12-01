@@ -3104,12 +3104,38 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                           />
                         );
                       })()
-                    ) : (
-                      // Regular agent message - plain text
-                      <div className="text-sm text-zinc-100 leading-relaxed">
-                        {renderContentWithThinking(messageText, Boolean(message.isStreaming && !message.isFinal))}
-                      </div>
-                    )}
+                    ) : (() => {
+                      const turnMeta = (messageMetadata ?? {}) as Record<string, unknown>;
+                      const isAgentTurn = turnMeta.mode === 'agent';
+                      const stepCount = typeof turnMeta.steps === 'number' ? turnMeta.steps : 0;
+                      const durationMs = typeof turnMeta.durationMs === 'number' ? turnMeta.durationMs : null;
+                      const streaming = Boolean(message.isStreaming && !message.isFinal);
+                      const body = renderContentWithThinking(messageText, streaming);
+
+                      if (!isAgentTurn) {
+                        return (
+                          <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-sm leading-relaxed text-zinc-100">
+                            {body}
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="border-l border-white/10 pl-3">
+                          <div className="mb-1.5 flex items-center gap-2 text-[11px] text-zinc-500">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/70" />
+                            <span className="font-medium text-zinc-300">EXELYN</span>
+                            <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">agent</span>
+                            <span className="ml-auto tabular-nums">
+                              {stepCount > 0 ? `${stepCount} step${stepCount === 1 ? '' : 's'}` : ''}
+                              {stepCount > 0 && durationMs ? ' · ' : ''}
+                              {durationMs ? `${Math.max(1, Math.round(durationMs / 1000))}s` : ''}
+                            </span>
+                          </div>
+                          <div className="text-sm leading-relaxed text-zinc-100">{body}</div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
             </div>

@@ -7,7 +7,7 @@ import { useRouter, useSearchParams, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { FaCode, FaDesktop, FaMobileAlt, FaPlay, FaStop, FaSync, FaCog, FaRocket, FaFolder, FaFolderOpen, FaFile, FaFileCode, FaCss3Alt, FaHtml5, FaJs, FaReact, FaPython, FaDocker, FaGitAlt, FaMarkdown, FaDatabase, FaPhp, FaJava, FaRust, FaVuejs, FaLock, FaHome, FaChevronUp, FaChevronRight, FaChevronDown, FaArrowLeft, FaArrowRight, FaRedo, FaChartLine } from 'react-icons/fa';
-import { Tablet, History, Terminal, Download, ExternalLink, MousePointer, FilePlus, FolderPlus, Trash2, Search, Wrench, CheckCircle2, AlertCircle, FileDiff, X } from 'lucide-react';
+import { Tablet, History, Terminal, Download, ExternalLink, MousePointer, FilePlus, FolderPlus, Trash2, Search, Wrench, CheckCircle2, AlertCircle, FileDiff, X, PanelRightClose, PanelRightOpen, Code2, Gauge } from 'lucide-react';
 import { SiTypescript, SiGo, SiRuby, SiSvelte, SiJson, SiYaml, SiCplusplus } from 'react-icons/si';
 import { VscJson } from 'react-icons/vsc';
 import ChatLog from '@/components/chat/ChatLog';
@@ -49,10 +49,6 @@ const ProjectSettings = dynamic(
   { ssr: false }
 );
 
-const LiveCodeStream = dynamic(
-  () => import('@/components/code/LiveCodeStream').then((m) => m.LiveCodeStream),
-  { ssr: false },
-);
 const WorkspaceTerminal = dynamic(
   () => import('@/components/workspace/WorkspaceTerminal').then((m) => m.WorkspaceTerminal),
   { ssr: false }
@@ -386,23 +382,14 @@ export default function ChatPage() {
   const lastPreviewActivityRef = useRef(Date.now());
   const [previewInitializationMessage, setPreviewInitializationMessage] = useState('Starting development server...');
   const [showTerminal, setShowTerminal] = useState(false);
-  const [liveStream, setLiveStream] = useState<{
-    path: string;
-    content: string;
-    action: 'write' | 'edit';
-    streamId: string;
-  } | null>(null);
+  // The canvas starts folded so a new chat opens with the conversation alone.
+  const [showRightPanel, setShowRightPanel] = useState(false);
 
   const handleFileStream = useCallback(
     (payload: { path: string; content: string; action: 'write' | 'edit'; id: string }) => {
-      setLiveStream({
-        path: payload.path,
-        content: payload.content,
-        action: payload.action,
-        streamId: payload.id,
-      });
-      setShowTerminal(true);
-      setShowUsagePanel(false);
+      // A file write is already a card in the transcript; it must not replace
+      // the shell with a per-file code player.
+      void payload;
     },
     [],
   );
@@ -3140,7 +3127,11 @@ const persistProjectPreferences = useCallback(
           />
 
           {/* Center: Chat window */}
-          <div className="flex h-full w-[34%] min-w-[340px] max-w-[600px] shrink-0 flex-col border-r border-white/10 bg-[#070709]">
+          <div
+            className={`flex h-full flex-col border-r border-white/10 bg-[#070709] ${
+              showRightPanel ? 'w-[34%] min-w-[340px] max-w-[600px] shrink-0' : 'flex-1 min-w-0'
+            }`}
+          >
             {/* Chat log area */}
             <div className="flex-1 min-h-0">
               <ChatErrorBoundary>
@@ -3188,7 +3179,6 @@ const persistProjectPreferences = useCallback(
                 onAgentActivity={(activity) => {
                   // The code overlay is a live view of one write; once the turn
                   // settles it would otherwise cover the shell forever.
-                  if (activity.state !== 'running') setLiveStream(null);
                   setAgentActivity((previous) => ({
                     state: activity.state,
                     message: activity.message ?? null,
@@ -3246,9 +3236,10 @@ const persistProjectPreferences = useCallback(
             </div>
           </div>
 
-          {/* Right: Preview/Code area */}
-          <div className="h-full min-w-0 p-2" style={{ width: '70%' }}>
-            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0B0B0E]">
+          {/* Right: Preview/Code canvas, folded by default */}
+          {showRightPanel ? (
+          <div className="h-full min-w-0 flex-1 p-2">
+            <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0B0B0E]">
               {/* Integrated canvas toolbar */}
               <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-white/10 px-3">
                 <div className="flex items-center gap-3">
@@ -3486,6 +3477,16 @@ const persistProjectPreferences = useCallback(
                 </div>
                 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRightPanel(false)}
+                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-[#09090B]/70 text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
+                    title="Hide canvas"
+                    aria-label="Hide canvas"
+                  >
+                    <PanelRightClose size={15} />
+                  </button>
+
                   {/* Version History / Checkpoints Button */}
                   <div className="relative">
                     <button
@@ -3838,20 +3839,6 @@ const persistProjectPreferences = useCallback(
                     >
                       <div className="relative h-full bg-[#070709]">
                         <WorkspaceTerminal active={showTerminal} />
-                        {liveStream && (
-                          <div className="absolute inset-0 z-10 bg-[#070709]">
-                            <div className="flex h-full flex-col">
-                              <LiveCodeStream {...liveStream} />
-                              <button
-                                type="button"
-                                onClick={() => setLiveStream(null)}
-                                className="absolute right-2 top-1.5 rounded px-2 py-0.5 text-[10px] text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
-                              >
-                                shell
-                              </button>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     </MotionDiv>
                   ) : showUsagePanel ? (
@@ -4636,6 +4623,44 @@ const persistProjectPreferences = useCallback(
               </div>
             </div>
           </div>
+          ) : (
+            <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-2 border-l border-white/10 bg-[#070709] py-3">
+              <button
+                type="button"
+                onClick={() => setShowRightPanel(true)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
+                title="Show canvas"
+                aria-label="Show canvas"
+              >
+                <PanelRightOpen size={15} />
+              </button>
+              <span className="my-1 h-px w-6 bg-white/10" aria-hidden="true" />
+              {[
+                { id: 'preview', label: 'Preview', icon: FaDesktop, active: showPreview && !showTerminal && !showUsagePanel },
+                { id: 'code', label: 'Code', icon: Code2, active: !showPreview && !showTerminal && !showUsagePanel },
+                { id: 'terminal', label: 'Terminal', icon: Terminal, active: showTerminal },
+                { id: 'usage', label: 'Usage', icon: Gauge, active: showUsagePanel },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setShowUsagePanel(tab.id === 'usage');
+                    setShowTerminal(tab.id === 'terminal');
+                    setShowPreview(tab.id === 'preview');
+                    setShowRightPanel(true);
+                  }}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                    tab.active ? 'bg-white/10 text-white' : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
+                  }`}
+                  title={tab.label}
+                  aria-label={tab.label}
+                >
+                  <tab.icon size={15} />
+                </button>
+              ))}
+            </aside>
+          )}
         </div>
       </motion.div>
       

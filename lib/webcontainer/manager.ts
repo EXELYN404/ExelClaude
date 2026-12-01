@@ -548,10 +548,11 @@ class WebContainerManager {
     timeoutMs = 60_000,
   ): Promise<{ output: string; exitCode: number }> {
     if (this.mode === 'server' && this.projectId) {
-      this.emitShell(`\x1b[38;5;245m$ ${command}\x1b[0m\r\n`);
+      this.emitShell(`\x1b[38;5;245m$ \x1b[0m\x1b[1m${command}\x1b[0m\r\n`);
       try {
         const result = await sandboxClient.runCommand(this.projectId, command, undefined, timeoutMs);
         this.emitShell(result.output);
+        if (result.exitCode !== 0) this.emitShell(`\x1b[31m[exit ${result.exitCode}]\x1b[0m\r\n`);
         return result;
       } catch (error) {
         // A sleeping/unreachable Space must not look like a command failure:
@@ -573,7 +574,7 @@ class WebContainerManager {
     const [bin, ...args] = splitCommand(command);
     if (!bin) throw new Error('A command is required');
 
-    this.emitShell(`\x1b[38;5;245m$ ${command}\x1b[0m\r\n`);
+    this.emitShell(`\x1b[38;5;245m$ \x1b[0m\x1b[1m${command}\x1b[0m\r\n`);
     const useShell = needsShell(command);
     let process: WebContainerProcess;
     try {
@@ -622,7 +623,9 @@ class WebContainerManager {
     }
 
     await Promise.race([drain, new Promise((resolve) => setTimeout(resolve, 500))]);
-    return { output: output.replace(/\r/g, ''), exitCode: typeof exitCode === 'number' ? exitCode : 1 };
+    const code = typeof exitCode === 'number' ? exitCode : 1;
+    if (code !== 0) this.emitShell(`\x1b[31m[exit ${code}]\x1b[0m\r\n`);
+    return { output: output.replace(/\r/g, ''), exitCode: code };
   }
 
   async stop(): Promise<void> {
