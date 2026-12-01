@@ -98,21 +98,16 @@ export function detectStuck(
     }
   }
 
-  const actionsSinceMessage = (() => {
-    let seen = 0;
-    for (let i = events.length - 1; i >= 0; i -= 1) {
-      const event = events[i];
-      if (event.kind === 'message') break;
-      if (event.kind === 'action') seen += 1;
-    }
-    return seen;
-  })();
+  let trailingMessages = 0;
+  for (let i = events.length - 1; i >= 0 && events[i].kind === 'message'; i -= 1) {
+    trailingMessages += 1;
+  }
 
-  if (actionsSinceMessage >= thresholds.monologue) {
+  if (trailingMessages >= thresholds.monologue) {
     return {
       isStuck: true,
       pattern: 'monologue',
-      repetitions: actionsSinceMessage,
+      repetitions: trailingMessages,
       hint: 'Report what was done and what is left before taking another action.',
     };
   }

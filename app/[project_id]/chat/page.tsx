@@ -464,25 +464,32 @@ export default function ChatPage() {
   const [isFileUpdating, setIsFileUpdating] = useState(false);
   const activeBrandColor = '#FFFFFF';
   const { models: openRouterModels } = useOpenRouterModels();
-  const modelOptions = useMemo<ModelOption[]>(
-    () => [
-      {
-        id: EXELYN_FREE_MODEL_ID,
-        name: EXELYN_FREE_MODEL_NAME,
-        cli: OPENROUTER_CLI,
-        cliName: 'EXELYN',
-        available: true,
-      },
-      ...openRouterModels.map(model => ({
+  const modelOptions = useMemo<ModelOption[]>(() => {
+    const seen = new Set<string>();
+    const options: ModelOption[] = [];
+    const push = (option: ModelOption) => {
+      if (seen.has(option.id)) return;
+      seen.add(option.id);
+      options.push(option);
+    };
+    push({
+      id: EXELYN_FREE_MODEL_ID,
+      name: EXELYN_FREE_MODEL_NAME,
+      cli: OPENROUTER_CLI,
+      cliName: 'EXELYN',
+      available: true,
+    });
+    for (const model of openRouterModels) {
+      push({
         id: model.id,
         name: model.name,
         cli: OPENROUTER_CLI,
         cliName: 'EXELYN',
         available: true,
-      })),
-    ],
-    [openRouterModels],
-  );
+      });
+    }
+    return options;
+  }, [openRouterModels]);
   const cliOptions = useMemo(
     () => [{ id: OPENROUTER_CLI, name: 'EXELYN', available: true }],
     [],

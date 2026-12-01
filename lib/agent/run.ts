@@ -71,6 +71,7 @@ import {
 } from '@/lib/llm/gateways';
 import { classifyGatewayFailure } from '@/lib/llm/gateway-health';
 import { MUTATING_TOOL_NAMES } from './tools';
+import { compactToolHistory } from './compaction';
 import { AgentEventLog } from './events';
 import { detectStuck } from './stuck';
 import { buildRepoMap, readProjectMemory } from './context';
@@ -705,8 +706,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       promptAttachments = (attachments ?? []).filter((item) => item.kind !== 'image');
     }
 
+    // Condenser stage: long free-tier turns run dry on repeated tool output, so
+    // duplicate reads are dropped and oversized output is truncated before the
+    // prompt is built.
+    const condensedHistory = compactToolHistory(
+      history.map((message) => ({ role: message.role, content: message.content })),
+    );
     const modelMessages = [
-      ...history.map((message) => ({ role: message.role, content: message.content })),
+      ...condensedHistory,
       { role: 'user' as const, content: buildUserContent(promptInstruction, promptImages, promptAttachments) },
     ] as never;
 
