@@ -754,6 +754,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // Files the agent handed to the user during this turn.
     const deliveredFiles: Array<{ name: string; path: string; note: string | null }> = [];
     let failureReason: string | null = null;
+    // A vendor-specific explanation is only true if no other vendor was tried.
+    let nonOpenRouterAttempts = 0;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       if (cancelled) throw new RunCancelledError();
       const candidate = candidates[attemptIndex];
@@ -1134,6 +1136,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         // OpenRouter's free pool shares one daily cap, so its next model is
         // rejected too — but Groq, Gemini or Zen have their own quota and must
         // still get a turn. Skip OpenRouter, keep the message as a fallback.
+        if (candidate.layerKey !== 'openrouter') nonOpenRouterAttempts += 1;
         if (candidate.layerKey === 'openrouter' && isOpenRouterDailyCap(error)) {
           failureReason = QUOTA_EXHAUSTED_MESSAGE;
           lastError = new Error(QUOTA_EXHAUSTED_MESSAGE);
@@ -1178,7 +1181,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     }
 
     if (lastError) {
-      const message = failureReason
+      const message = (nonOpenRouterAttempts === 0 ? failureReason : null)
         ?? (wantsExelyn
           ? EXELYN_BUSY_MESSAGE
           : lastError instanceof Error
