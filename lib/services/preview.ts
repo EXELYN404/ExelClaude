@@ -1,13 +1,13 @@
 /**
  * Preview status facade for the project list and older clients.
  *
- * The real work happens in `lib/sandbox/vercel`: these helpers only translate
+ * The real work happens in `lib/sandbox/hf`: these helpers only translate
  * the sandbox state into the shape the existing endpoints already return, and
  * keep `projects.preview_url` in step with it.
  */
 
 import { getProjectById, updateProject } from './project';
-import { previewStatus, startPreview, stopPreview } from '@/lib/sandbox/vercel';
+import { previewStatus, startPreview, stopPreview } from '@/lib/sandbox/hf';
 import { previewUrlFor } from '@/lib/sandbox/client';
 
 export interface PreviewStatus {
@@ -70,7 +70,7 @@ export const previewManager = {
 
     // The install itself outlives an invocation on this plan, so it runs in the
     // VM and the caller polls the preview status for the result.
-    const { startInstall } = await import('@/lib/sandbox/vercel');
+    const { startInstall } = await import('@/lib/sandbox/hf');
     await startInstall(projectId);
     return { installed: false, output: 'npm install started in the sandbox; poll the preview status for progress.' };
   },

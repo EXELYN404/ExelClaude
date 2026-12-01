@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { FileEntry, Workspace, WorkspaceProvider } from './types';
-import { mirrorDeleteIfActive, mirrorFileIfActive, readFile } from '@/lib/sandbox/vercel';
+import { mirrorDeleteIfActive, mirrorFileIfActive, readFile } from '@/lib/sandbox/hf';
 
 /**
  * Keeps a live sandbox in step with the database-backed workspace.

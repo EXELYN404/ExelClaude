@@ -15,7 +15,7 @@ export interface BundledSkill {
   body: string
 }
 
-export const SKILLS_GENERATED_AT = "2026-12-01T08:03:49.236Z"
+export const SKILLS_GENERATED_AT = "2026-12-01T08:32:42.335Z"
 
 export const BUNDLED_SKILLS: BundledSkill[] = [
   {

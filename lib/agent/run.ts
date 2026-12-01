@@ -42,7 +42,7 @@ import { buildGithubContext } from './github-context';
 import { RunCancelledError, isRunCancelled, startCancelPoll } from './cancellation';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
 import { requestApproval } from '@/lib/services/approvals';
-import { runCommand as runSandboxCommand } from '@/lib/sandbox/vercel';
+import { runCommand as runSandboxCommand, wakeSandbox } from '@/lib/sandbox/hf';
 import { withSandboxMirror } from '@/lib/workspace/sandbox-mirror';
 import { TurnVerification, VERIFICATION_GATE_MARKER, isVerificationCommand } from './verification';
 import { renderSkillInstructions, selectSkills, summarizeSkills, type SkillMatch } from './skills';

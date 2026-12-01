@@ -3,7 +3,7 @@
  *
  * Authenticated control plane for the project's Vercel Sandbox. The browser
  * never holds Vercel credentials: every action is authorised here and executed
- * through `lib/sandbox/vercel`.
+ * through `lib/sandbox/hf`.
  */
 
 import { NextResponse } from 'next/server';
@@ -23,7 +23,7 @@ import {
   stopPreview,
   sweepIdle,
   writeFile,
-} from '@/lib/sandbox/vercel';
+} from '@/lib/sandbox/hf';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

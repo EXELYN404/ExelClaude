@@ -7,7 +7,7 @@
  */
 
 import { isHttpError, requireProjectAccess } from '@/lib/auth/guards';
-import { previewUpstream } from '@/lib/sandbox/vercel';
+import { previewUpstream } from '@/lib/sandbox/hf';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

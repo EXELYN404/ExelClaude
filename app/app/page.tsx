@@ -20,6 +20,7 @@ import { ModelSelector } from '@/components/ui/ModelSelector';
 import DynamicGreeting from '@/components/chat/DynamicGreeting';
 import { useTranslation } from '@/contexts/I18nContext';
 import type { MessageKey } from '@/lib/i18n/dictionaries';
+import SandboxWake from '@/components/system/SandboxWake';
 
 // Ensure fetch is available
 const fetchAPI = globalThis.fetch || fetch;
@@ -555,7 +556,8 @@ export default function HomePage() {
 
 
   return (
-    <div className="flex h-screen relative overflow-hidden bg-[#050507]">
+    <>
+      <SandboxWake /><div className="flex h-screen relative overflow-hidden bg-[#050507]">
       <div className="fixed top-3 right-4 z-50">
         <UserMenu />
       </div>
@@ -940,5 +942,6 @@ export default function HomePage() {
       )}
       </div>
     </div>
+    </>
   );
 }
