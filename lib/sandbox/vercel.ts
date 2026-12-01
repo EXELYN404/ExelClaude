@@ -510,17 +510,22 @@ async function markPreviewWanted(sandbox: Sandbox): Promise<void> {
 }
 
 async function startDevServer(sandbox: Sandbox): Promise<void> {
-  // `detached` keeps the dev server alive after this invocation ends; a
-  // foreground exec is killed along with its session.
+  // The kill runs on its own: in one script the pkill pattern also matches the
+  // launch line, so the shell kills itself before npm starts.
   await sandbox
     .runCommand({
       cmd: 'bash',
-      args: [
-        '-lc',
-        // setsid + </dev/null: the process must leave this invocation's session,
-        // or the runtime takes the dev server down with it when the request ends.
-        `pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; setsid nohup npm run dev > ${DEV_LOG} 2>&1 < /dev/null &`,
-      ],
+      args: ['-lc', 'pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; true'],
+      timeoutMs: 20_000,
+    })
+    .catch(() => undefined);
+
+  // `detached` + setsid + </dev/null: the dev server has to outlive the
+  // invocation that started it.
+  await sandbox
+    .runCommand({
+      cmd: 'bash',
+      args: ['-lc', `setsid nohup npm run dev > ${DEV_LOG} 2>&1 < /dev/null &`],
       detached: true,
     })
     .catch(() => undefined);
