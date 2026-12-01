@@ -452,6 +452,7 @@ interface PreviewProbe {
   dev: boolean;
   install: 'none' | 'running' | 'ok' | 'failed';
   wanted: boolean;
+  port: string;
 }
 
 // Every field has to come from the VM itself: a serverless invocation has no
@@ -463,10 +464,11 @@ const PROBE_SCRIPT = [
   `elif [ -f ${INSTALL_STARTED} ]; then echo install=running`,
   'else echo install=none; fi',
   `[ -f ${PREVIEW_WANT} ] && echo want=1 || echo want=0`,
+  `code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 4 http://127.0.0.1:${PREVIEW_PORT}/ 2>/dev/null || true); echo port=\${code:-000}`,
 ].join('\n');
 
 async function probePreview(sandbox: Sandbox): Promise<PreviewProbe> {
-  const empty: PreviewProbe = { deps: false, dev: false, install: 'none', wanted: false };
+  const empty: PreviewProbe = { deps: false, dev: false, install: 'none', wanted: false, port: '000' };
   try {
     const result = await sandbox.runCommand({
       cmd: 'bash',
@@ -485,23 +487,18 @@ async function probePreview(sandbox: Sandbox): Promise<PreviewProbe> {
             ? 'running'
             : 'none',
       wanted: out.includes('want=1'),
+      port: out.match(/port=(\d{3}|000)/)?.[1] ?? '000',
     };
   } catch {
     return empty;
   }
 }
 
-async function previewAnswers(sandbox: Sandbox): Promise<string | null> {
-  const url = previewUrl(sandbox);
-  if (!url) return null;
-  try {
-    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(6_000) });
-    await response.body?.cancel().catch(() => undefined);
-    return url;
-  } catch {
-    // Dev server not accepting connections yet.
-  }
-  return null;
+// The public route answers 502 "not listening" until the dev server binds, so
+// the readiness check has to happen inside the VM.
+function previewAnswers(sandbox: Sandbox, probe: PreviewProbe): string | null {
+  if (probe.port === '000') return null;
+  return previewUrl(sandbox);
 }
 
 async function markPreviewWanted(sandbox: Sandbox): Promise<void> {
@@ -559,7 +556,7 @@ async function previewFromSandbox(projectId: string): Promise<SandboxPreviewStat
   }
 
   if (probe.deps) {
-    const answered = await previewAnswers(sandbox);
+    const answered = previewAnswers(sandbox, probe);
     if (answered) {
       touch(projectId);
       return { state: 'ready', url: answered, port: PREVIEW_PORT, error: null };
