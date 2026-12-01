@@ -445,6 +445,7 @@ function previewUrl(sandbox: Sandbox): string | null {
 const INSTALL_LOG = '/tmp/exelyn-install.log';
 const INSTALL_EXIT = '/tmp/exelyn-install.exit';
 const PREVIEW_WANT = '/tmp/exelyn-preview-want';
+const INSTALL_STARTED = '/tmp/exelyn-install.started';
 
 interface PreviewProbe {
   deps: boolean;
@@ -459,7 +460,8 @@ const PROBE_SCRIPT = [
   '[ -d node_modules/.bin ] && echo deps=1 || echo deps=0',
   'ps -ef | grep -q "[n]ext dev" && echo dev=1 || echo dev=0',
   `if [ -f ${INSTALL_EXIT} ]; then c=$(cat ${INSTALL_EXIT}); if [ "$c" = "0" ]; then echo install=ok; else echo install=failed; fi`,
-  'elif ps -ef | grep -q "[n]pm install"; then echo install=running; else echo install=none; fi',
+  `elif [ -f ${INSTALL_STARTED} ]; then echo install=running`,
+  'else echo install=none; fi',
   `[ -f ${PREVIEW_WANT} ] && echo want=1 || echo want=0`,
 ].join('\n');
 
@@ -494,7 +496,8 @@ async function previewAnswers(sandbox: Sandbox): Promise<string | null> {
   if (!url) return null;
   try {
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(6_000) });
-    if (response.status < 500) return url;
+    await response.body?.cancel().catch(() => undefined);
+    return url;
   } catch {
     // Dev server not accepting connections yet.
   }
@@ -528,7 +531,7 @@ async function startDependencyInstall(sandbox: Sandbox): Promise<void> {
   const inner = `npm install --no-audit --no-fund > ${INSTALL_LOG} 2>&1; echo $? > ${INSTALL_EXIT}`;
   await sandbox.runCommand({
     cmd: 'bash',
-    args: ['-lc', `rm -f ${INSTALL_EXIT}; nohup bash -lc '${inner}' >/dev/null 2>&1 &`],
+    args: ['-lc', `rm -f ${INSTALL_EXIT}; touch ${INSTALL_STARTED}; nohup bash -lc '${inner}' >/dev/null 2>&1 &`],
     detached: true,
   });
 }
@@ -551,6 +554,10 @@ async function previewFromSandbox(projectId: string): Promise<SandboxPreviewStat
 
   const probe = await probePreview(sandbox);
 
+  if (probe.install === 'running') {
+    return { state: 'installing', url: null, port: PREVIEW_PORT, error: null };
+  }
+
   if (probe.deps) {
     const answered = await previewAnswers(sandbox);
     if (answered) {
@@ -563,9 +570,6 @@ async function previewFromSandbox(projectId: string): Promise<SandboxPreviewStat
 
   if (probe.install === 'failed') {
     return { state: 'error', url: null, port: PREVIEW_PORT, error: await installFailureLog(sandbox) };
-  }
-  if (probe.install === 'running') {
-    return { state: 'installing', url: null, port: PREVIEW_PORT, error: null };
   }
   if (probe.wanted) {
     if (probe.install === 'none') await startDependencyInstall(sandbox);
@@ -603,12 +607,14 @@ export async function startPreview(projectId: string, force = false): Promise<Sa
           cmd: 'bash',
           args: [
             '-lc',
-            `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; rm -f ${INSTALL_EXIT}; true`,
+            `pkill -f "next dev" >/dev/null 2>&1; pkill -f "npm run dev" >/dev/null 2>&1; rm -f ${INSTALL_EXIT} ${INSTALL_STARTED}; true`,
           ],
           timeoutMs: 20_000,
         })
         .catch(() => undefined);
     }
+
+    if (force) await startDependencyInstall(sandbox);
 
     return await previewFromSandbox(projectId);
   } catch (error) {
