@@ -768,7 +768,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     // The chain is ordered worst-last, so a few probes are enough; twelve keeps
     // ten parked layers from hiding a healthy one further down.
-    const maxAttempts = Math.min(candidates.length, wantsExelyn ? 12 : 4);
+    let maxAttempts = Math.min(candidates.length, wantsExelyn ? 12 : 4);
     // One memo per turn: a rotated attempt must not re-read what the previous
     // one already read.
     const turnToolMemo: ToolMemo = new Map();
@@ -779,6 +779,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let failureReason: string | null = null;
     // A vendor-specific explanation is only true if no other vendor was tried.
     let nonOpenRouterAttempts = 0;
+    // A saved model can be a paid id this account cannot reach ("not a valid
+    // model ID") or one whose free daily cap is spent. The turn does not have
+    // to die: the free gateway chain is a second pass, not a last resort.
+    let chainFallbackUsed = wantsExelyn;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       if (cancelled) throw new RunCancelledError();
       const candidate = candidates[attemptIndex];
@@ -1179,6 +1183,36 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           continue;
         }
 
+        const failureStatus =
+          (error as { statusCode?: number })?.statusCode ?? (error as { status?: number })?.status;
+        const upstreamUnreachable =
+          (failureStatus !== undefined && [400, 401, 402, 403, 404].includes(failureStatus)) ||
+          /rate limit|quota|credit|not a valid model|invalid model/i.test(
+            error instanceof Error ? error.message : String(error),
+          );
+        if (!chainFallbackUsed && upstreamUnreachable && hasAnyGateway()) {
+          const chain = capPerLayer(
+            gatewayCandidates({
+              toolsOnly: !isChatMode && !conversational,
+              profile: brainProfile,
+              vision: hasImages,
+              pool: turnPool,
+            }).filter((entry) => isChatMode || entry.supportsTools),
+            MODELS_PER_LAYER,
+          );
+          if (chain.length > 0) {
+            chainFallbackUsed = true;
+            candidates.splice(0, candidates.length, ...chain);
+            maxAttempts = Math.min(candidates.length, 12);
+            await hydrateGatewayState();
+            text = '';
+            publishedChars = 0;
+            lastError = null;
+            attemptIndex = -1;
+            continue;
+          }
+        }
+
         // Content already reached the client: switching models now would splice
         // two different answers into one stream, so fail loudly instead.
         const decision = decideRotation({
@@ -1232,7 +1266,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         })
         .catch(() => undefined);
       const message = (nonOpenRouterAttempts === 0 ? failureReason : null)
-        ?? (wantsExelyn
+        ?? (wantsExelyn || chainFallbackUsed
           ? EXELYN_BUSY_MESSAGE
           : lastError instanceof Error
             ? lastError.message
