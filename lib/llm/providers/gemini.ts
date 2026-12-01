@@ -13,6 +13,13 @@ export const geminiProvider: GatewayProvider = {
       supportsVision: true,
       firstTokenBudgetMs: 2_000,
     },
+    {
+      id: 'gemini-2.5-flash',
+      modelEnv: 'GEMINI_CODE_MODEL',
+      supportsTools: true,
+      supportsVision: true,
+      firstTokenBudgetMs: 3_000,
+    },
   ],
   quotaHeaders: [],
 };

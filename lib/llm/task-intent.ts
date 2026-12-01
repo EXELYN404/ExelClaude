@@ -12,6 +12,10 @@ export type BrainLayerKey =
   | 'hf-space'
   | 'groq'
   | 'cloudflare'
+  | 'cerebras'
+  | 'hf-inference'
+  | 'nvidia'
+  | 'sambanova'
   | 'kilo'
   | 'gemini'
   | 'github-models'
@@ -30,9 +34,18 @@ export type BrainLayerKey =
  * Z.AI are faster, so they take over as soon as Kilo measures slow.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['hf-space', 'kilo', 'cloudflare', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
-  'code-specialist': ['hf-space', 'kilo', 'cloudflare', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
-  'agent-architect': ['hf-space', 'kilo', 'cloudflare', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'fast-chat': [
+    'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
+    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+  ],
+  'code-specialist': [
+    'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
+    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+  ],
+  'agent-architect': [
+    'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
+    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+  ],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';
