@@ -1,5 +1,6 @@
 import type { LanguageModel } from 'ai';
 import type { BrainLayerKey } from '@/lib/llm/task-intent';
+import type { ModelPools } from '@/lib/llm/pools';
 
 /**
  * One upstream behind the branded `exelyn-auto-free` model.
@@ -20,6 +21,8 @@ export interface ProviderModelSpec {
    * text-only brain can still be handed what is in the picture.
    */
   visionOnly?: boolean;
+  /** Routing pools this model serves; omitted means every pool. */
+  pools?: ModelPools;
   /** Extra budget for the first token, on top of `GATEWAY_FIRST_TOKEN_MS`. */
   firstTokenBudgetMs?: number;
 }

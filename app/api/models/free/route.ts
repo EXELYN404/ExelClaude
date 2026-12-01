@@ -1,20 +1,17 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/guards';
 import { handleApiError } from '@/lib/utils/api-response';
-import { getFreeModels } from '@/lib/llm/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     await requireUser();
-    const force = request.nextUrl.searchParams.get('refresh') === '1';
-    const models = await getFreeModels(force);
-
+    // One virtual model: the gateways behind it are never advertised.
     return NextResponse.json(
       {
         autoFree: { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME },
-        models,
-        count: models.length,
+        models: [{ id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME, contextLength: null }],
+        count: 1,
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

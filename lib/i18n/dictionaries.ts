@@ -114,9 +114,11 @@ const en = {
   'chat.skills.source': 'from .agents/skills',
   'chat.enhance': 'Enhance prompt',
   'chat.attach': 'Attach images or files (PDF, CSV, code, text)',
+  'chat.removeAttachment': 'Remove attachment',
   'chat.textOnly': 'This profile supports text only',
   'chat.stopping': 'Stopping…',
 
+  'workspace.chat': 'Chat',
   'workspace.preview': 'Preview',
   'workspace.code': 'Code',
   'workspace.usage': 'Usage',
@@ -312,9 +314,11 @@ const id: Record<MessageKey, string> = {
   'chat.skills.source': 'dari .agents/skills',
   'chat.enhance': 'Perjelas prompt',
   'chat.attach': 'Lampirkan gambar atau file (PDF, CSV, kode, teks)',
+  'chat.removeAttachment': 'Hapus lampiran',
   'chat.textOnly': 'Profil ini hanya mendukung teks',
   'chat.stopping': 'Menghentikan…',
 
+  'workspace.chat': 'Chat',
   'workspace.preview': 'Pratinjau',
   'workspace.code': 'Kode',
   'workspace.usage': 'Penggunaan',

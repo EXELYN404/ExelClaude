@@ -54,8 +54,9 @@ describe('BRAIN_PRIORITY', () => {
     // over when a key is missing.
     for (const order of profiles) {
       expect(order[0]).toBe('opencode-zen');
-      expect(order[1]).toBe('hf-space');
-      expect(order[2]).toBe('kilo');
+      expect(order[1]).toBe('pollinations');
+      expect(order[2]).toBe('hf-space');
+      expect(order[3]).toBe('kilo');
     }
   });
 });

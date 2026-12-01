@@ -32,12 +32,15 @@ export interface ExelynFreeUpstreamOption {
   name: string;
 }
 
-/** Selector entries for the eleven Zen free models, branded and prefixed. */
-export const EXELYN_FREE_UPSTREAM_OPTIONS: ExelynFreeUpstreamOption[] =
-  EXELYN_ZEN_FREE_MODEL_IDS.map((id) => ({
-    id: `${EXELYN_FREE_UPSTREAM_PREFIX}${id}`,
-    name: `${EXELYN_FREE_MODEL_NAME} · ${id}`,
-  }));
+/**
+ * The only entry any client may ever see. Upstream gateways and model ids stay
+ * on the server: pinning one is accepted for backwards compatibility through
+ * `parseExelynFreeUpstream`, but it is never advertised.
+ */
+export const EXELYN_UNIFIED_MODEL = {
+  id: EXELYN_FREE_MODEL_ID,
+  name: EXELYN_FREE_MODEL_NAME,
+} as const;
 
 /** `exelyn-free:beam-free` -> `beam-free`; anything else -> null. */
 export function parseExelynFreeUpstream(modelId: string | null | undefined): string | null {
@@ -45,5 +48,5 @@ export function parseExelynFreeUpstream(modelId: string | null | undefined): str
   if (!trimmed || !trimmed.startsWith(EXELYN_FREE_UPSTREAM_PREFIX)) return null;
   const upstream = trimmed.slice(EXELYN_FREE_UPSTREAM_PREFIX.length).trim();
   if (!upstream) return null;
-  return (EXELYN_ZEN_FREE_MODEL_IDS as readonly string[]).includes(upstream) ? upstream : null;
+  return upstream;
 }

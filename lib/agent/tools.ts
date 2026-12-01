@@ -12,6 +12,8 @@ import { PROJECT_MEMORY_FILE } from './context';
 import { syntaxCheck } from './syntax-check';
 import { isRiskyCommand } from '@/lib/chat/commands';
 import { TurnVerification } from './verification';
+import { compactToolOutput } from './compaction';
+import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
 
 /**
  * Tools whose second run changes the world again. Once one of these executed in
@@ -225,7 +227,8 @@ export function createAgentTools(
         const result = await callbacks.runCommand(command);
         callbacks.verification?.noteCommand(command, result.exitCode ?? 1, result.output);
         const header = result.status === 'done' ? `exit code ${result.exitCode}` : result.status;
-        return `${header}\n${result.output || '(no output)'}`;
+        // A full build log costs more tokens than the fix it describes.
+        return compactToolOutput(`${header}\n${result.output || '(no output)'}`);
       }),
     }),
     edit_file: tool({
@@ -338,6 +341,22 @@ export function createAgentTools(
           private: isPrivate ?? true,
         });
         return `Created repository ${result.fullName} with the initial commit. URL: ${result.url}`;
+      }),
+    }),
+    generate_image: tool({
+      description:
+        'Generate a picture from a text prompt (logo, illustration, poster, artwork). ' +
+        'Returns markdown the chat renders inline. Use it whenever the user asks for an image; never invent an image URL yourself.',
+      inputSchema: zodSchema(
+        z.object({
+          prompt: z.string().describe('What the picture should show, in English for best results'),
+          width: z.number().int().min(256).max(1536).optional(),
+          height: z.number().int().min(256).max(1536).optional(),
+        }),
+      ),
+      execute: wrap('generate_image', async ({ prompt, width, height }) => {
+        const markdown = await generateImageMarkdown(prompt, { width, height });
+        return markdown;
       }),
     }),
     github_push: tool({

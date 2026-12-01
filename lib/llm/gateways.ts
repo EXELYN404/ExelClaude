@@ -3,6 +3,7 @@ import 'server-only';
 import type { LanguageModel } from 'ai';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { BRAIN_PRIORITY, type BrainLayerKey, type BrainProfile } from '@/lib/llm/task-intent';
+import { POOL_LEAD, servesPool, type ModelPools, type RoutingPool } from '@/lib/llm/pools';
 import { classifyGatewayFailure, cooldownMsFor, parseQuotaSnapshot } from '@/lib/llm/gateway-health';
 import { PROVIDERS, parseProviderList, type GatewayProvider, type ProviderModelSpec } from '@/lib/llm/providers';
 import { modelForProvider } from '@/lib/llm/providers/openai-compatible';
@@ -29,6 +30,8 @@ export interface GatewayLayer {
   visionOnly?: boolean;
   /** Internal model id: diagnostics + dead-model skipping. */
   modelId: string;
+  /** Routing pools this layer serves; undefined means every pool. */
+  pools: ModelPools;
   /** A layer that has not started answering by then is abandoned. */
   firstTokenMs: number;
   isConfigured: () => boolean;
@@ -73,6 +76,7 @@ function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLay
     supportsVision: spec.supportsVision,
     visionOnly: spec.visionOnly,
     modelId,
+    pools: spec.pools,
     firstTokenMs: FIRST_TOKEN_MS + (spec.firstTokenBudgetMs ?? 0),
     // An empty baseURL means the provider was never pointed at an endpoint
     // (the HF Space), so a dummy key alone must not put it in the chain.
@@ -358,17 +362,34 @@ export const EXELYN_BUSY_MESSAGE =
  */
 export function gatewayLayersFor(
   profile: BrainProfile,
-  options: { toolsOnly?: boolean; vision?: boolean; preferModelId?: string | null } = {},
+  options: {
+    toolsOnly?: boolean;
+    vision?: boolean;
+    preferModelId?: string | null;
+    /** Kilo `auto/free`-style pool for this turn. Members lead, the rest cascade. */
+    pool?: RoutingPool;
+  } = {},
 ): GatewayLayer[] {
   const rank = profileRank(profile);
   const disabled = disabledProviders();
+  // A pool only decides who leads. Every other configured layer stays in the
+  // chain behind it, so an exhausted pool cascades instead of failing.
+  const poolRank = (layer: GatewayLayer): number => {
+    if (!options.pool) return 0;
+    if (!servesPool(layer.pools, options.pool)) return 2;
+    const index = POOL_LEAD[options.pool].indexOf(layer.key);
+    return index < 0 ? 1 : 0;
+  };
   const ordered = GATEWAY_LAYERS.filter(
     (layer) =>
       !layer.visionOnly &&
       !disabled.has(layer.key) &&
       layer.isConfigured() &&
-      !isGatewayModelUnavailable(layer),
+      !isGatewayModelUnavailable(layer) &&
+      (!options.pool || options.pool !== 'C' || layer.supportsVision || servesPool(layer.pools, 'C')),
   ).sort((a, b) => {
+    const byPool = poolRank(a) - poolRank(b);
+    if (byPool !== 0) return byPool;
     const byPenalty = layerPenalty(a) - layerPenalty(b);
     if (byPenalty !== 0) return byPenalty;
     const bySlow = Number(layerSlow(a)) - Number(layerSlow(b));
@@ -437,12 +458,14 @@ export function gatewayCandidates(
     profile?: BrainProfile;
     vision?: boolean;
     preferModelId?: string | null;
+    pool?: RoutingPool;
   } = {},
 ): GatewayCandidate[] {
   const layers = gatewayLayersFor(options.profile ?? 'agent-architect', {
     toolsOnly: options.toolsOnly ?? true,
     vision: options.vision ?? false,
     preferModelId: options.preferModelId ?? null,
+    pool: options.pool,
   });
   return layers.map((layer) => ({
     id: EXELYN_FREE_MODEL_ID,

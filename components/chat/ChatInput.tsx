@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { SendHorizontal, MessageSquare, Image as ImageIcon, Bot, Square, Brain, X, Sparkles, FileText, Loader2 } from 'lucide-react';
+import { SendHorizontal, MessageSquare, Bot, Square, Brain, X, Sparkles, FileText, Loader2, Paperclip } from 'lucide-react';
 import { ModelSelector } from '@/components/ui/ModelSelector';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
@@ -616,7 +616,7 @@ export default function ChatInput({
                   {isUploading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <ImageIcon className="h-3.5 w-3.5" />
+                    <Paperclip className="h-3.5 w-3.5" />
                   )}
                   <input
                     ref={fileInputRef}
@@ -633,7 +633,7 @@ export default function ChatInput({
                   className="flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full text-zinc-600 opacity-50"
                   title={t('chat.textOnly')}
                 >
-                  <ImageIcon className="h-3.5 w-3.5" />
+                  <Paperclip className="h-3.5 w-3.5" />
                 </div>
               )
             )}
@@ -722,8 +722,8 @@ export default function ChatInput({
                 <button
                   type="button"
                   onClick={() => removeImage(image.id)}
-                  className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Remove attachment"
+                  className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+                  title={t('chat.removeAttachment')}
                 >
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

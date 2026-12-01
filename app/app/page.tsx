@@ -11,7 +11,7 @@ import UserMenu from '@/components/auth/UserMenu';
 import ChatSidebar, { WORKSPACE_NAVIGATION } from '@/components/chat/ChatSidebar';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import Image from 'next/image';
-import { Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon, Menu, MessageSquarePlus } from 'lucide-react';
 import type { Project as ProjectSummary } from '@/types/project';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
@@ -543,6 +543,10 @@ export default function HomePage() {
     };
   }, [selectedAssistant, handleFiles, load]);
 
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
+
   const handleModelChange = (modelId: string) => {
     setUsingGlobalDefaults(false);
     setIsInitialLoad(false);
@@ -556,8 +560,80 @@ export default function HomePage() {
         <UserMenu />
       </div>
 
+      {/* Mobile top bar: hamburger, brand, new chat */}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-1 border-b border-white/10 bg-[#050507]/95 px-2 backdrop-blur md:hidden">
+        <button
+          type="button"
+          onClick={openMobileNav}
+          aria-label={t('sidebar.show')}
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-300 active:bg-white/[0.06]"
+        >
+          <Menu size={20} />
+        </button>
+        <span className="font-editorial flex-1 truncate text-center text-sm text-[#F4F3EE]">EXELYN AI</span>
+        <button
+          type="button"
+          onClick={() => {
+            setPrompt('');
+            setUploadedImages([]);
+            setGreetingSeed((seed) => seed + 1);
+            composerRef.current?.focus();
+          }}
+          aria-label={t('sidebar.newChat')}
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-300 active:bg-white/[0.06]"
+        >
+          <MessageSquarePlus size={18} />
+        </button>
+      </header>
+
       {/* Content wrapper */}
       <div className="relative z-10 flex h-full w-full">
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label={t('sidebar.hide')}
+            onClick={closeMobileNav}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
+          <div className="relative h-full w-[82vw] max-w-xs border-r border-white/10 bg-[#070709] shadow-2xl">
+            <ChatSidebar
+          navigation={WORKSPACE_NAVIGATION}
+          onOpenSettings={(tab) => {
+            setGlobalSettingsTab(tab as 'general' | 'ai-agents' | 'services' | 'about');
+            setShowGlobalSettings(true);
+          }}
+          onNewChat={() => {
+            setPrompt('');
+            setUploadedImages([]);
+            setGreetingSeed((seed) => seed + 1);
+            composerRef.current?.focus();
+          }}
+          onOpenProject={(projectId) => {
+            const params = new URLSearchParams();
+            if (selectedAssistant) params.set('cli', selectedAssistant);
+            if (selectedModel) params.set('model', selectedModel);
+            router.push(`/${projectId}/chat${params.toString() ? '?' + params.toString() : ''}`);
+          }}
+          onRenameProject={(project) => {
+            const nextName = window.prompt(t('sidebar.renamePrompt'), project.name);
+            if (nextName && nextName.trim() && nextName.trim() !== project.name) {
+              void updateProject(project.id, nextName.trim());
+            }
+          }}
+          onDuplicateProject={(project) => {
+            void duplicateProject({ id: project.id, name: project.name } as ProjectSummary);
+          }}
+          onDeleteProject={(project) => {
+            openDeleteModal({ id: project.id, name: project.name } as ProjectSummary);
+          }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Desktop sidebar: unchanged from md and up */}
+      <div className="hidden md:flex md:h-full">
         <ChatSidebar
           navigation={WORKSPACE_NAVIGATION}
           onOpenSettings={(tab) => {
@@ -589,9 +665,10 @@ export default function HomePage() {
             openDeleteModal({ id: project.id, name: project.name } as ProjectSummary);
           }}
         />
+      </div>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex-1 flex items-center justify-center p-8">
+      <div className="flex min-w-0 flex-1 flex-col pt-14 md:pt-0">
+        <div className="flex-1 flex items-center justify-center p-4 pb-6 sm:p-8">
           <div className="w-full max-w-4xl">
             <div className="text-center mb-7">
               <div className="mb-4 flex justify-center">

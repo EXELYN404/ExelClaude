@@ -21,6 +21,7 @@ export type BrainLayerKey =
   | 'github-models'
   | 'zai'
   | 'llm-gateway'
+  | 'pollinations'
   | 'openrouter';
 
 /**
@@ -36,15 +37,15 @@ export type BrainLayerKey =
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
   'fast-chat': [
-    'opencode-zen', 'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
+    'opencode-zen', 'pollinations', 'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'code-specialist': [
-    'opencode-zen', 'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
+    'opencode-zen', 'pollinations', 'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'agent-architect': [
-    'opencode-zen', 'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
+    'opencode-zen', 'pollinations', 'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
 };

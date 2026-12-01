@@ -184,7 +184,7 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
         initial={{ opacity: 0, y: 10 }}
         animate={ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
         transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-        className="font-editorial mx-auto max-w-2xl text-balance text-3xl font-normal leading-tight tracking-[-0.02em] text-[#F4F3EE] antialiased sm:text-4xl"
+        className="font-editorial mx-auto max-w-2xl px-4 text-balance text-2xl font-normal leading-tight tracking-[-0.02em] text-[#F4F3EE] antialiased sm:px-0 sm:text-3xl md:text-4xl"
         aria-live="polite"
       >
         {greeting}

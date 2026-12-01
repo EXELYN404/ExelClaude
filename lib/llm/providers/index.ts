@@ -9,6 +9,7 @@ import { llmGatewayProvider } from './llm-gateway';
 import { nvidiaProvider } from './nvidia';
 import { opencodeZenProvider } from './opencode-zen';
 import { openRouterProvider } from './openrouter';
+import { pollinationsProvider } from './pollinations';
 import { sambanovaProvider } from './sambanova';
 import type { GatewayProvider } from './types';
 import { zaiProvider } from './zai';
@@ -23,6 +24,7 @@ export type { GatewayProvider, ProviderModelSpec } from './types';
  */
 export const PROVIDERS: GatewayProvider[] = [
   opencodeZenProvider,
+  pollinationsProvider,
   hfSpaceProvider,
   groqProvider,
   cloudflareProvider,

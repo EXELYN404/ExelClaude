@@ -13,6 +13,9 @@ import {
   resolveModelCandidates,
 } from '@/lib/llm/openrouter';
 import { createMessage } from '@/lib/services/message';
+import { isImageRequest } from '@/lib/llm/image-intent';
+import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
+import { selectPool } from '@/lib/llm/pools';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
 import { createRealtimeMessage, serializeMessage } from '@/lib/serializers/chat';
@@ -462,6 +465,37 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
   const assistantMessageId = randomUUID();
   const startedAt = Date.now();
+  // Pool D: a picture request is served by the image endpoint, not by a text
+  // model, so it never spends a chat attempt or a tool round.
+  if (isImageRequest(instruction)) {
+    try {
+      const content = await generateImageMarkdown(instruction);
+      const message = await createMessage({
+        id: assistantMessageId,
+        projectId,
+        role: 'assistant',
+        messageType: 'chat',
+        content,
+        conversationId: conversationId ?? null,
+        cliSource,
+        requestId,
+        metadata: { mode, kind: 'image', durationMs: Date.now() - startedAt },
+      });
+      streamManager.publish(projectId, {
+        type: 'message',
+        data: serializeMessage(message, { requestId, isFinal: true, isStreaming: false }),
+      });
+      publishStatus(projectId, requestId, 'completed');
+      await Promise.all([
+        settle(() => markUserRequestAsCompleted(requestId)),
+        settle(() => updateProjectActivity(projectId)),
+      ]);
+      return;
+    } catch (error) {
+      console.warn('[Agent] Image generation failed:', error);
+      throw error;
+    }
+  }
   const mark = (label: string) =>
     console.log(`[Timing] run ${label} +${Date.now() - startedAt}ms`);
   let attemptedModel: string | null = null;
@@ -534,11 +568,17 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // A pinned Zen model keeps its first slot while healthy; the rest of the
     // chain is untouched, so a 429 on it still falls through to every fallback.
     const pinnedUpstream = wantsExelyn ? parseExelynFreeUpstream(requested) : null;
+    const turnPool = selectPool({
+      mode: isChatMode ? 'chat' : 'agent',
+      hasImages,
+      codeIntent: brainProfile === 'code-specialist',
+    });
     const gatewayChain = gatewayCandidates({
       toolsOnly: !isChatMode,
       profile: brainProfile,
       vision: hasImages,
       preferModelId: pinnedUpstream,
+      pool: turnPool,
     }).filter(
       (candidate) => isChatMode || candidate.supportsTools,
     );

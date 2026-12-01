@@ -296,6 +296,7 @@ export default function ChatPage() {
   const [isRunning, setIsRunning] = useState(false);
   const [isSseFallbackActive, setIsSseFallbackActive] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showUsagePanel, setShowUsagePanel] = useState(false);
   const [deviceMode, setDeviceMode] = useState<'desktop'|'tablet'|'mobile'>('desktop');
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
@@ -3104,6 +3105,16 @@ const persistProjectPreferences = useCallback(
         <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#070709]/80 px-3 backdrop-blur-xl">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label={t('sidebar.show')}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-300 active:bg-white/[0.06] md:hidden"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </button>
+            <button
               onClick={() => router.push('/app')}
               className="flex items-center gap-2 rounded-md px-1.5 py-1 text-zinc-200 transition-colors hover:bg-white/[0.06]"
               title={t('workspace.backHome')}
@@ -3119,19 +3130,91 @@ const persistProjectPreferences = useCallback(
           </div>
         </header>
 
+        {/* Mobile view switcher: one full-screen surface at a time */}
+        <div className="flex shrink-0 items-center gap-1 border-b border-white/10 bg-[#070709] px-2 py-1.5 lg:hidden">
+          {[
+            { id: 'chat', label: t('workspace.chat'), active: !showRightPanel, onSelect: () => setShowRightPanel(false) },
+            {
+              id: 'preview',
+              label: t('workspace.preview'),
+              active: showRightPanel && showPreview && !showTerminal,
+              onSelect: () => {
+                setShowTerminal(false);
+                setShowPreview(true);
+                setShowRightPanel(true);
+              },
+            },
+            {
+              id: 'code',
+              label: t('workspace.code'),
+              active: showRightPanel && !showPreview && !showTerminal,
+              onSelect: () => {
+                setShowTerminal(false);
+                setShowPreview(false);
+                setShowRightPanel(true);
+              },
+            },
+            {
+              id: 'terminal',
+              label: t('workspace.terminal'),
+              active: showRightPanel && showTerminal,
+              onSelect: () => {
+                setShowTerminal(true);
+                setShowRightPanel(true);
+              },
+            },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={tab.onSelect}
+              aria-pressed={tab.active}
+              className={`flex h-9 flex-1 items-center justify-center rounded-lg text-xs font-medium transition-colors ${
+                tab.active ? 'bg-white/10 text-white' : 'text-zinc-400 active:bg-white/[0.06]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         <div className="relative z-10 flex min-h-0 flex-1">
-          <ChatSidebar
-            projectId={projectId}
-            onOpenSettings={(tab) => {
-              setSettingsTab(tab as SettingsTab);
-              setShowGlobalSettings(true);
-            }}
-          />
+          {mobileNavOpen && (
+            <div className="fixed inset-0 z-50 md:hidden">
+              <button
+                type="button"
+                aria-label={t('sidebar.hide')}
+                onClick={() => setMobileNavOpen(false)}
+                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              />
+              <div className="relative h-full w-[82vw] max-w-xs border-r border-white/10 bg-[#070709] shadow-2xl">
+                <ChatSidebar
+                  projectId={projectId}
+                  onOpenSettings={(tab) => {
+                    setSettingsTab(tab as SettingsTab);
+                    setShowGlobalSettings(true);
+                    setMobileNavOpen(false);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          <div className="hidden md:flex md:h-full md:shrink-0">
+            <ChatSidebar
+              projectId={projectId}
+              onOpenSettings={(tab) => {
+                setSettingsTab(tab as SettingsTab);
+                setShowGlobalSettings(true);
+              }}
+            />
+          </div>
 
           {/* Center: Chat window */}
           <div
-            className={`flex h-full flex-col border-r border-white/10 bg-[#070709] ${
-              showRightPanel ? 'w-[34%] min-w-[340px] max-w-[600px] shrink-0' : 'flex-1 min-w-0'
+            className={`h-full flex-col border-r border-white/10 bg-[#070709] ${
+              showRightPanel
+                ? 'hidden lg:flex lg:w-[34%] lg:min-w-[340px] lg:max-w-[600px] lg:shrink-0'
+                : 'flex flex-1 min-w-0'
             }`}
           >
             {/* Chat log area */}
