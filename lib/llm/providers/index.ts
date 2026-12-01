@@ -3,7 +3,6 @@ import { cloudflareProvider } from './cloudflare';
 import { geminiProvider } from './gemini';
 import { githubModelsProvider } from './github-models';
 import { groqProvider } from './groq';
-import { hfInferenceProvider } from './hf-inference';
 import { hfSpaceProvider } from './hf-space';
 import { kiloProvider } from './kilo';
 import { llmGatewayProvider } from './llm-gateway';
@@ -26,7 +25,6 @@ export const PROVIDERS: GatewayProvider[] = [
   groqProvider,
   cloudflareProvider,
   cerebrasProvider,
-  hfInferenceProvider,
   nvidiaProvider,
   sambanovaProvider,
   kiloProvider,

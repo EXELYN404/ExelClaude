@@ -13,7 +13,6 @@ export type BrainLayerKey =
   | 'groq'
   | 'cloudflare'
   | 'cerebras'
-  | 'hf-inference'
   | 'nvidia'
   | 'sambanova'
   | 'kilo'
@@ -36,15 +35,15 @@ export type BrainLayerKey =
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
   'fast-chat': [
     'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
-    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+    'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'code-specialist': [
     'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
-    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+    'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'agent-architect': [
     'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
-    'hf-inference', 'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
+    'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
 };
 
