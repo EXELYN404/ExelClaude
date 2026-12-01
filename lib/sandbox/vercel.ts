@@ -1,8 +1,18 @@
 import 'server-only';
 
 import { Readable, Writable } from 'node:stream';
-import { Sandbox } from '@vercel/sandbox';
+import type { Sandbox } from '@vercel/sandbox';
 import { prisma } from '@/lib/db/client';
+
+/**
+ * The SDK is imported lazily: a failure to load the workspace runtime must cost
+ * the user their preview, never the chat turn that merely imported this module.
+ */
+let sdk: Promise<typeof import('@vercel/sandbox')> | null = null;
+function sandboxSdk(): Promise<typeof import('@vercel/sandbox')> {
+  sdk ??= import('@vercel/sandbox');
+  return sdk;
+}
 
 /**
  * Server-side workspace runtime backed by Vercel Sandbox microVMs.
@@ -121,6 +131,7 @@ async function saveProjectSandboxId(projectId: string, sandboxId: string | null)
 /** Sandboxes are addressed by name; our names are deterministic per project. */
 async function resume(name: string): Promise<Sandbox | null> {
   try {
+    const { Sandbox } = await sandboxSdk();
     const sandbox = await Sandbox.get(withCredentials({ name }));
     return sandbox.status === 'running' ? sandbox : null;
   } catch {
@@ -129,6 +140,7 @@ async function resume(name: string): Promise<Sandbox | null> {
 }
 
 async function boot(projectId: string): Promise<Sandbox> {
+  const { Sandbox } = await sandboxSdk();
   const sandbox = await Sandbox.create(
     withCredentials({
       name: sandboxName(projectId),
