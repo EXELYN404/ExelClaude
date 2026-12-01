@@ -19,6 +19,7 @@ import { selectPool } from '@/lib/llm/pools';
 import { isConversationalTurn, looksLikeBuildRequest } from './conversational';
 import { isBillingLeak, scrubBilling } from '@/lib/llm/billing-guard';
 import { stripThinking } from '@/lib/chat/thinking';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
 import { createRealtimeMessage, serializeMessage } from '@/lib/serializers/chat';
@@ -672,6 +673,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let resolvedModelId = candidates[0].id;
     let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
     let lastError: unknown = null;
+    // Why a turn died is invisible from the transcript once errors are
+    // neutralised; keep the last attempts server-side so the next outage is
+    // one query away instead of a guess.
+    const attemptTrace: Array<Record<string, unknown>> = [];
 
     // Agent turns carry the repo map and the project memory so the model knows
     // where things live without spending a tool round on list_files. The GitHub
@@ -1122,6 +1127,19 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       } catch (error) {
         if (isRunCancelled(error) || cancelled) throw new RunCancelledError();
         lastError = error;
+        if (attemptTrace.length < 14) {
+          attemptTrace.push({
+            i: attemptIndex,
+            layer: candidate.layerKey ?? 'openrouter',
+            model: candidate.modelId ?? candidate.id,
+            ms: Date.now() - attemptStartedAt,
+            status:
+              (error as { statusCode?: number })?.statusCode ??
+              (error as { status?: number })?.status ??
+              null,
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+          });
+        }
         recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
         if (candidate.layer) {
           const kind = classifyGatewayFailure(error);
@@ -1199,6 +1217,20 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     }
 
     if (lastError) {
+      void prisma.userRequest
+        .update({
+          where: { id: requestId },
+          data: {
+            debugTrace: {
+              at: new Date().toISOString(),
+              candidates: candidates.map((c) => `${c.layerKey ?? 'openrouter'}:${c.modelId ?? c.id}`).slice(0, 24),
+              attempts: attemptTrace,
+              nonOpenRouterAttempts,
+              failureReason,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        })
+        .catch(() => undefined);
       const message = (nonOpenRouterAttempts === 0 ? failureReason : null)
         ?? (wantsExelyn
           ? EXELYN_BUSY_MESSAGE

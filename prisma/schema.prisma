@@ -328,6 +328,8 @@ model UserRequest {
   cliPreference String? @map("cli_preference")
   status        String  @default("pending") // pending, processing, completed, failed
   errorMessage  String? @map("error_message")
+  /// Per-attempt gateway trace for a failed turn (server-side diagnostics only).
+  debugTrace    Json?   @map("debug_trace")
 
   createdAt   DateTime  @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
