@@ -21,28 +21,56 @@ Code execution is server-side: each project gets a **Vercel Sandbox** microVM
 (`@vercel/sandbox`). StackBlitz WebContainers, `@webcontainer/api`, E2B and
 `SANDBOX_PROVIDER` are all gone — the browser only talks to our API routes.
 
-- `lib/sandbox/vercel.ts` — owns the VM: `getOrCreateProjectSandbox()`,
-  `syncWorkspaceToSandbox()`, `runCommand()`, `startPreview()` (detached
-  `npm run dev`), `stopPreview()`, `previewStatus()`, `readPreviewLogs()`.
+- `lib/sandbox/vercel.ts` — owns the VM: `ensureSandbox()`, `existingSandbox()`,
+  `syncProjectFiles()`, `runCommand()`, `startPreview()`, `previewStatus()`,
+  `stopPreview()`, `devLog()`.
 - `lib/sandbox/client.ts` — typed client (`sandboxClient.*`, `previewUrlFor`).
 - `lib/workspace/manager.ts` — `workspaceManager`, used by `hooks/useWorkspace.ts`,
   `components/workspace/WorkspaceTerminal.tsx` and the chat page.
-- Routes: `POST /api/sandbox` (status/start/stop/files/sync), `POST /api/sandbox/exec`,
+- Routes: `POST /api/sandbox` (status/start/stop/files/commands), `POST /api/sandbox/exec`,
   `GET|POST /api/sandbox/preview/:projectId/*` (port proxy that rewrites
   `Location` + `Set-Cookie`).
 - `lib/workspace/sandbox-mirror.ts` — decorates the DB `Workspace` so every write
   is mirrored into the live VM.
+- `lib/workspace/memory.ts` — `TEMPLATE_FILES`, the scaffold every new project
+  starts from (Next 15 + Tailwind; keep the Tailwind deps and config in step).
 
-Getting the runtime right:
+Getting the runtime right (each of these was a live bug):
 
-- Start the dev server with `detached: true`. A foreground exec dies with exit
-  143 when its session ends and takes the child process group with it.
+- The Hobby plan kills an invocation after **60 s**. Anything slower than that
+  (`npm install`, a dev server boot, a long agent turn) must run *inside the VM*
+  and be polled, never awaited in one request.
+- **Preview state lives in the VM, not in module memory.** Every request can be a
+  fresh instance, so `previewStatus()` derives everything from the VM: the
+  markers `/tmp/exelyn-preview-want`, `/tmp/exelyn-install.started|.exit`, the
+  presence of `node_modules/.bin/next`, and `curl` against `127.0.0.1:3000`.
+  It also nudges the machine forward (`installing → starting → ready`), so the
+  UI's polling alone finishes the boot.
+- Start long-lived processes with `setsid nohup … > log 2>&1 < /dev/null &` and
+  `detached: true`. Without `setsid` they die with the invocation's session.
+- Never put `pkill -f "npm run dev"` and the launch of `npm run dev` in the same
+  script: the pattern matches the script's own command line and the shell kills
+  itself. Kill first, launch in a separate call, and prefer `[n]ext dev` /
+  `[n]pm run dev` patterns.
+- The sandbox's public route answers `502 SANDBOX_NOT_LISTENING` until the port
+  binds, so readiness is checked with `curl` *inside* the VM; any HTTP answer
+  (even 500) means the dev server is up.
 - `runCommand` and relative file paths both resolve against `/vercel`
   (there is no `/vercel/sandbox` directory).
 - Sandboxes are named `exelyn-<projectId>`; `projects.sandbox_id` stores that
   name, and `sandbox_provider = 'vercel'`.
 - Credentials: `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID` locally;
   on Vercel the OIDC token is used automatically.
+
+Deployment constraints:
+
+- `@vercel/sandbox` must be **bundled**, not listed in `serverExternalPackages`.
+  The function runtime reports `process.features.require_module = false`, so its
+  CJS dependency `@vercel/drives` cannot `require()` the ESM `@workflow/serde`
+  (`ERR_REQUIRE_ESM`) — bundling removes that runtime require.
+- `engines.node` is pinned to `24.x`; the project setting alone is not enough.
+- Older stopped sandboxes are not free: `destroySandbox(projectId)` stops the VM
+  and clears `projects.sandbox_id`.
 
 ## Agent verification loop
 
