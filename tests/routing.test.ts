@@ -122,13 +122,26 @@ describe('decideRotation', () => {
     }
   });
 
-  it('never replays a turn whose side effect already ran', () => {
+  it('rotates past a failure after a side effect when nothing was published', () => {
+    // The work is already saved; failing here would strand the turn.
     expect(
       decideRotation({
         contentPublished: false,
         attemptsLeft: 3,
         error: { status: 500 },
         providerScoped: true,
+        sideEffectRan: true,
+      }),
+    ).toEqual({ rotate: true, reason: 'retryable-error' });
+  });
+
+  it('never replays a turn whose side effect ran after text was published', () => {
+    expect(
+      decideRotation({
+        contentPublished: true,
+        attemptsLeft: 3,
+        error: { status: 500 },
+        restartable: true,
         sideEffectRan: true,
       }),
     ).toEqual({ rotate: false, reason: 'side-effects-ran' });

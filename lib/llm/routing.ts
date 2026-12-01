@@ -150,7 +150,10 @@ export interface RotationDecision {
  *   401/402/404 from one says nothing about the next. Those rotate instead of
  *   ending the turn.
  * - `sideEffectRan`: a tool that writes, pushes or runs a command already
- *   happened; replaying the request on another provider could duplicate it.
+ *   happened. That only rules out a retry once text is streaming too: with
+ *   nothing published, the next provider continues the same tool history
+ *   instead of replaying it, so failing there would strand a turn whose work is
+ *   already saved.
  */
 export function decideRotation(input: {
   contentPublished: boolean;
@@ -164,7 +167,7 @@ export function decideRotation(input: {
   /** A mutating tool already executed during this attempt. */
   sideEffectRan?: boolean;
 }): RotationDecision {
-  if (input.sideEffectRan) return { rotate: false, reason: 'side-effects-ran' };
+  if (input.sideEffectRan && input.contentPublished) return { rotate: false, reason: 'side-effects-ran' };
   if (!input.providerScoped && isPermanentError(input.error)) {
     return { rotate: false, reason: 'permanent-error' };
   }
