@@ -15,7 +15,7 @@ const nextConfig = {
     optimizeCss: false,
     scrollRestoration: true,
   },
-  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client', 'esbuild', '@vercel/sandbox'],
+  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client', 'esbuild'],
   /**
    * No COOP/COEP: the preview iframe is served by the sandbox through our own
    * proxy route, so cross-origin isolation is no longer needed and the strict
