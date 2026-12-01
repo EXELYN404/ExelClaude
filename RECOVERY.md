@@ -95,6 +95,9 @@ npm run deploy:prod    # deploy production (butuh VERCEL_TOKEN)
    ```
 
 6. Verifikasi cepat: `npm run test:unit`, lalu `npm test` kalau perlu tes DB.
+   Dua file (`usage-isolation`, `usage-route`) menyiapkan akun lewat
+   `insert into auth.users`, dan role `exelyn_dev` sengaja tidak punya hak tulis
+   di schema `auth`; keduanya hanya lulus dengan kredensial `postgres`.
 
 ## Skenario 2 — hanya dev server yang mati
 

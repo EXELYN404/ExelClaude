@@ -226,8 +226,12 @@ describe('failover health', () => {
   });
 
   it('reports no chain at all when every key is missing', async () => {
+    const { PROVIDERS } = await import('@/lib/llm/providers');
     vi.resetModules();
-    for (const key of [...Object.keys(KEYS), 'GEMINI_API_KEY', 'GITHUB_TOKEN']) vi.stubEnv(key, '');
+    // Blank every key the registry knows about, not only the ones this file
+    // stubs: a developer machine has real keys in .env.local.
+    const providerKeys = PROVIDERS.flatMap((provider) => provider.apiKeyEnv);
+    for (const key of new Set([...providerKeys, 'GITHUB_TOKEN'])) vi.stubEnv(key, '');
     const gateways = await import('@/lib/llm/gateways');
     expect(gateways.hasAnyGateway()).toBe(false);
     expect(gateways.gatewayCandidates({ toolsOnly: true })).toEqual([]);

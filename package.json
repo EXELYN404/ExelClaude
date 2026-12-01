@@ -25,7 +25,7 @@
     "doctor": "bash scripts/doctor.sh",
     "env:restore": "python3 scripts/restore-env.py",
     "save": "bash scripts/save.sh",
-    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/usage-labels.test.ts tests/cli-models.test.ts tests/vision-readers.test.ts tests/admin.test.ts tests/usage.test.ts tests/edit-match.test.ts tests/task-intent.test.ts",
+    "test:unit": "vitest run tests/usage-scope.test.ts tests/routing.test.ts tests/cost.test.ts tests/usage-labels.test.ts tests/cli-models.test.ts tests/vision-readers.test.ts tests/admin.test.ts tests/usage.test.ts tests/edit-match.test.ts tests/task-intent.test.ts tests/system.test.ts tests/gateway-providers.test.ts",
     "verify": "npm run type-check && npm run test:unit && npm run build",
     "deploy:prod": "bash scripts/deploy.sh"
   },

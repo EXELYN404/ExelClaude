@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { composeSystem } from '@/lib/agent/system';
 
 const CREATOR_ANSWER = 'Pembuat saya adalah EXELYN404.';
-const MODEL_ANSWER = 'Saya adalah Exelyn Auto-Free.';
+const MODEL_ANSWER = 'Saya adalah EXELYN Auto-Free.';
 
 const MODES = ['chat', 'agent'] as const;
 
@@ -18,7 +18,7 @@ describe('composeSystem identity', () => {
     it(`answers the model question on the ${mode} path`, () => {
       const system = composeSystem(mode);
       expect(system).toContain(MODEL_ANSWER);
-      expect(system).toContain('Exelyn Auto-Free');
+      expect(system).toContain('EXELYN Auto-Free');
     });
 
     it(`forbids claiming another vendor on the ${mode} path`, () => {
