@@ -721,6 +721,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           model: summaryModel,
           prompt: buildSummarizationPrompt(workingHistory),
           maxOutputTokens: 400,
+          abortSignal: AbortSignal.timeout(6_000),
         });
         workingHistory = applySummary(workingHistory, recap) as typeof workingHistory;
       } catch {

@@ -2,8 +2,6 @@
 export const EXELYN_FREE_MODEL_ID = 'exelyn-auto-free';
 export const EXELYN_FREE_MODEL_NAME = 'EXELYN Auto-Free';
 /** Coding-agent model served by the EXELYN Hugging Face Space. */
-export const EXELYN_1P_MODEL_ID = 'EXELYN-1P';
-export const EXELYN_1P_MODEL_NAME = 'EXELYN-1P';
 
 /**
  * Free model ids served by the OpenCode Zen gateway, the leading upstream of

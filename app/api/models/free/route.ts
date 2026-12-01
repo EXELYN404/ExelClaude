@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/guards';
 import { handleApiError } from '@/lib/utils/api-response';
-import {
-  EXELYN_1P_MODEL_ID,
-  EXELYN_1P_MODEL_NAME,
-  EXELYN_FREE_MODEL_ID,
-  EXELYN_FREE_MODEL_NAME,
-} from '@/lib/constants/exelyn';
+import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 
 export async function GET() {
   try {
@@ -15,11 +10,8 @@ export async function GET() {
     return NextResponse.json(
       {
         autoFree: { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME },
-        models: [
-          { id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME, contextLength: null },
-          { id: EXELYN_1P_MODEL_ID, name: EXELYN_1P_MODEL_NAME, contextLength: null },
-        ],
-        count: 2,
+        models: [{ id: EXELYN_FREE_MODEL_ID, name: EXELYN_FREE_MODEL_NAME, contextLength: null }],
+        count: 1,
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );
