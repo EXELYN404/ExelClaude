@@ -11,14 +11,22 @@ const SOCIAL_QUESTION =
 const WORK_SIGNAL =
   /(buat|bikin|tambah|tambahkan|ubah|perbaiki|fix|hapus|deploy|commit|push|pull|jalankan|run|build|test|install|refactor|migrate|gambar|image|logo|poster|error|bug|halaman|page|component|komponen|api|database|schema|css|tailwind|kode|code|file|project|proyek)/i;
 
-/** True when the message is only a greeting or a "who are you" question. */
+/**
+ * True when the message is only a greeting or a "who are you" question.
+ *
+ * The server appends operating directives after a blank gap
+ * (`"halo  Do not modify code, only answer…"`), so only the user's ask is
+ * classified — otherwise every greeting looks like an 80-character task.
+ */
 export function isConversationalTurn(message: string | null | undefined): boolean {
   const text = (message ?? '').trim();
   if (!text) return false;
-  // A long message carries context that may include a real request.
-  if (text.length > 80) return false;
-  if (WORK_SIGNAL.test(text)) return false;
-  return GREETING.test(text) || SOCIAL_QUESTION.test(text);
+  const ask = text.split(/\s{2,}/)[0].trim();
+  if (!ask) return false;
+  // A long ask carries context that may include a real request.
+  if (ask.length > 80) return false;
+  if (WORK_SIGNAL.test(ask)) return false;
+  return GREETING.test(ask) || SOCIAL_QUESTION.test(ask);
 }
 
 /**

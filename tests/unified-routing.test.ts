@@ -101,6 +101,13 @@ describe('conversational turns', () => {
     }
   });
 
+  it('ignores the server-appended directives', () => {
+    expect(isConversationalTurn('halo  Do not modify code, only answer to the user\'s request.')).toBe(true);
+    expect(
+      isConversationalTurn('perbaiki navbar  Do not modify code, only answer to the user\'s request.'),
+    ).toBe(false);
+  });
+
   it('never short-circuits real work', () => {
     for (const message of [
       'buatkan landing page',
