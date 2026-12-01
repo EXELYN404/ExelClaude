@@ -190,11 +190,11 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
   }
 
   return (
-    <div className="my-1.5 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60">
+    <div className="my-1 overflow-hidden rounded-lg border border-white/[0.06] bg-white/[0.02] backdrop-blur-sm">
       <button
         type="button"
         onClick={toggle}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition hover:bg-zinc-800/50"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
         aria-expanded={expanded}
       >
         {canExpand ? (
@@ -207,7 +207,7 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
           <span className="w-[13px]" />
         )}
         <ToolIcon name={toolName} className={`shrink-0 ${style.icon}`} />
-        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase ${style.badge}`}>
+        <span className={`shrink-0 rounded border px-1.5 py-[1px] text-[10px] font-medium uppercase tracking-wide ${style.badge}`}>
           {toolName.replace('_', ' ')}
         </span>
         <span className="truncate font-mono text-xs text-zinc-300">{label}</span>
