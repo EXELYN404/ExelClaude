@@ -5,7 +5,7 @@ import { I18nProvider } from '@/contexts/I18nContext'
 import { AuthProvider } from '@/contexts/AuthContext'
 import Header from '@/components/layout/Header'
 import type { Metadata, Viewport } from 'next'
-import { Instrument_Serif } from 'next/font/google'
+import { Newsreader } from 'next/font/google'
 
 export const metadata: Metadata = {
   title: {
@@ -32,11 +32,11 @@ export const metadata: Metadata = {
   },
 }
 
-// Editorial serif for the workspace greeting: it carries the type hierarchy
-// without shouting, and only the marketing-grade screens use it.
-const editorial = Instrument_Serif({
+// Editorial serif for the workspace greeting: Newsreader is the closest free
+// stand-in for the Copernicus-like face used across the app's welcome line.
+const editorial = Newsreader({
   subsets: ['latin'],
-  weight: '400',
+  weight: ['400', '500'],
   style: ['normal', 'italic'],
   display: 'swap',
   variable: '--font-editorial',

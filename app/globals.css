@@ -38,7 +38,8 @@
 @layer components {
   /* Editorial serif face (Instrument Serif via next/font). */
   .font-editorial {
-    font-family: var(--font-editorial), 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+    font-family: var(--font-editorial), 'Newsreader', 'Iowan Old Style', Georgia, serif;
+    font-weight: 400;
     font-weight: 400;
   }
 
