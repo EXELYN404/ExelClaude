@@ -9,6 +9,7 @@
 export type BrainProfile = 'fast-chat' | 'code-specialist' | 'agent-architect';
 
 export type BrainLayerKey =
+  | 'hf-space'
   | 'groq'
   | 'kilo'
   | 'gemini'
@@ -28,9 +29,9 @@ export type BrainLayerKey =
  * Z.AI are faster, so they take over as soon as Kilo measures slow.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
-  'fast-chat': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
-  'code-specialist': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
-  'agent-architect': ['kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'fast-chat': ['hf-space', 'kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'code-specialist': ['hf-space', 'kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
+  'agent-architect': ['hf-space', 'kilo', 'groq', 'zai', 'llm-gateway', 'openrouter', 'gemini', 'github-models'],
 };
 
 export const BRAIN_PROFILE_HEADER = 'X-Exelyn-Brain-Profile';

@@ -1,6 +1,7 @@
 import { geminiProvider } from './gemini';
 import { githubModelsProvider } from './github-models';
 import { groqProvider } from './groq';
+import { hfSpaceProvider } from './hf-space';
 import { kiloProvider } from './kilo';
 import { llmGatewayProvider } from './llm-gateway';
 import { openRouterProvider } from './openrouter';
@@ -16,6 +17,7 @@ export type { GatewayProvider, ProviderModelSpec } from './types';
  * with `GATEWAY_ORDER`.
  */
 export const PROVIDERS: GatewayProvider[] = [
+  hfSpaceProvider,
   groqProvider,
   kiloProvider,
   geminiProvider,

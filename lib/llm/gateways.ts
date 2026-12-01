@@ -74,7 +74,9 @@ function toLayer(provider: GatewayProvider, spec: ProviderModelSpec): GatewayLay
     visionOnly: spec.visionOnly,
     modelId,
     firstTokenMs: FIRST_TOKEN_MS + (spec.firstTokenBudgetMs ?? 0),
-    isConfigured: () => providerKey(provider).length > 0,
+    // An empty baseURL means the provider was never pointed at an endpoint
+    // (the HF Space), so a dummy key alone must not put it in the chain.
+    isConfigured: () => providerKey(provider).length > 0 && provider.baseURL.length > 0,
     create: () =>
       modelForProvider(provider, modelId, providerKey(provider), (headers) =>
         recordGatewayQuota(layer, headers),

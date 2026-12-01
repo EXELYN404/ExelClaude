@@ -46,11 +46,13 @@ describe('BRAIN_PRIORITY', () => {
       expect(new Set(order).size).toBe(brains.size);
       expect([...order].sort()).toEqual([...brains].sort());
     }
-    // Kilo leads every profile: its free router has no daily cap, so it is the
-    // one upstream that cannot run out mid-turn. Faster gateways take over as
-    // soon as Kilo measures slow.
-    expect(BRAIN_PRIORITY['fast-chat'][0]).toBe('kilo');
-    expect(BRAIN_PRIORITY['code-specialist'][0]).toBe('kilo');
-    expect(BRAIN_PRIORITY['agent-architect'][0]).toBe('kilo');
+    // The self-hosted HF Space leads when it is configured, and Kilo comes
+    // right behind it: its free router has no daily cap, so it is the one
+    // upstream that cannot run out mid-turn and it leads whenever the Space is
+    // absent (an unconfigured provider never enters the chain).
+    for (const order of profiles) {
+      expect(order[0]).toBe('hf-space');
+      expect(order[1]).toBe('kilo');
+    }
   });
 });
