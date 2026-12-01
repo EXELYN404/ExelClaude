@@ -93,8 +93,10 @@ const PLANNING_MARKDOWN_COMPONENTS = {
 
 const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThinking({
   content,
+  streaming = false,
 }: {
   content: string;
+  streaming?: boolean;
 }): ReactElement {
   if (!content.includes('<thinking>')) {
     return (
@@ -108,7 +110,9 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
   let lastIndex = 0;
   let segmentCounter = 0;
   const createKey = (prefix: string) => `${prefix}-${segmentCounter++}`;
-  const regex = /<thinking>([\s\S]*?)<\/thinking>/g;
+  // A block that has not closed yet is still streaming: keep it rendered as
+  // thinking instead of leaking the raw tag into the answer bubble.
+  const regex = /<thinking>([\s\S]*?)(?:<\/thinking>|$)/g;
   let match;
 
   while ((match = regex.exec(content)) !== null) {
@@ -125,10 +129,17 @@ const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThi
 
     const thinkingText = match[1].trim();
     if (thinkingText) {
-      parts.push(<ThinkingSection key={createKey('thinking')} content={thinkingText} />);
+      parts.push(
+        <ThinkingSection
+          key={createKey('thinking')}
+          content={thinkingText}
+          isStreaming={streaming && !/<\/thinking>/.test(match[0])}
+        />
+      );
     }
 
     lastIndex = regex.lastIndex;
+    if (match[0].length === 0) break;
   }
 
   if (lastIndex < content.length) {
@@ -912,6 +923,11 @@ const AGENT_TOOL_NAMES = new Set([
   'delete_file',
   'run_command',
   'update_todo',
+  'create_repo',
+  'github_push',
+  'github_list_repos',
+  'github_load_repo',
+  'github_create_pr',
 ]);
 
 const ToolMessage = ({
@@ -2449,8 +2465,8 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
   };
 
   // Function to render content with thinking tags (memoized to avoid reparsing 200 messages per stream chunk)
-  const renderContentWithThinking = (content: string): ReactElement => (
-    <MemoizedMarkdownWithThinking content={content} />
+  const renderContentWithThinking = (content: string, streaming = false): ReactElement => (
+    <MemoizedMarkdownWithThinking content={content} streaming={streaming} />
   );
 
   // Function to get message type label and styling
@@ -3091,7 +3107,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
                     ) : (
                       // Regular agent message - plain text
                       <div className="text-sm text-zinc-100 leading-relaxed">
-                        {renderContentWithThinking(messageText)}
+                        {renderContentWithThinking(messageText, Boolean(message.isStreaming && !message.isFinal))}
                       </div>
                     )}
                   </div>

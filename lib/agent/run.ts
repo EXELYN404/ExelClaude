@@ -26,8 +26,10 @@ import {
   autoSyncProjectToGitHub,
   connectProjectToGitHub,
   getGithubContextState,
+  importRepositoryIntoProject,
   pushWorkspaceToGitHub,
 } from '@/lib/services/github';
+import { listUserRepositories } from '@/lib/github/contents';
 import { composeSystem } from '@/lib/agent/system';
 import { createAgentTools, type ToolMemo } from './tools';
 import { buildGithubContext } from './github-context';
@@ -72,6 +74,28 @@ const CHAT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.CHAT_FIRST_TOKEN_MS ?? 2_
 const AGENT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.AGENT_FIRST_TOKEN_MS ?? 4_000);
 /** A provider that stops mid-stream is treated as dead, not as a slow answer. */
 const STREAM_IDLE_TIMEOUT_MS = Number(process.env.STREAM_IDLE_TIMEOUT_MS ?? 25_000);
+/** Agent turns are bounded: a plan-then-act loop, not an open-ended crawl. */
+const AGENT_MAX_STEPS = Number(process.env.AGENT_MAX_STEPS ?? 15);
+
+const THINK_TAG = /<think(?:ing)?>([\s\S]*?)(?:<\/think(?:ing)?>|$)/gi;
+
+/**
+ * One canonical shape for reasoning: prompt-guided ` thinking` tags and native
+ * `reasoning-delta` parts are merged into a single leading block, so the client
+ * parses the same thing whichever provider answered.
+ */
+export function composeAssistantContent(raw: string, nativeReasoning = ''): string {
+  let reasoning = nativeReasoning.trim();
+  const answer = raw
+    .replace(THINK_TAG, (_match, body: string) => {
+      const piece = String(body ?? '').trim();
+      if (piece) reasoning = reasoning ? `${reasoning}\n\n${piece}` : piece;
+      return '';
+    })
+    .trim();
+  if (!reasoning) return answer;
+  return `<thinking>\n${reasoning}\n</thinking>${answer ? `\n\n${answer}` : ''}`;
+}
 /** Parts that mean the model actually started working, not just connected. */
 const WORK_PART_TYPES = new Set(['reasoning-delta', 'text-delta', 'tool-call', 'tool-input-start']);
 
@@ -470,6 +494,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     let finishSummary: string | null = null;
     let text = '';
+    let nativeReasoning = '';
     let resolvedModelId = candidates[0].id;
     let usagePromise: PromiseLike<{ inputTokens?: number; outputTokens?: number }> | null = null;
     let lastError: unknown = null;
@@ -605,6 +630,23 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             mode: input.mode,
             branch: input.branch,
           }),
+        listRepositories: async () => {
+          const repos = await listUserRepositories(userId, 60);
+          return repos.map((repo) => ({
+            fullName: repo.fullName,
+            defaultBranch: repo.defaultBranch,
+            private: repo.private,
+            description: repo.description,
+          }));
+        },
+        loadRepository: async ({ owner, repo, branch }) => {
+          const result = await importRepositoryIntoProject(userId, projectId, { owner, repo, branch });
+          return {
+            fullName: `${result.owner}/${result.repo}`,
+            branch: result.branch,
+            fileCount: result.fileCount,
+          };
+        },
         onTodoUpdate: async (tasks) => {
           const message = await createMessage({
             projectId,
@@ -664,10 +706,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           system: systemPrompt,
           messages: modelMessages,
           ...(isChatMode
-            ? { temperature: 0.6 }
+            ? { temperature: 0.6, stopWhen: stepCountIs(1) }
             : {
                 tools,
-                stopWhen: [stepCountIs(30), hasToolCall('finish')],
+                stopWhen: [stepCountIs(AGENT_MAX_STEPS), hasToolCall('finish')],
                 temperature: 0.2,
               }),
           abortSignal: attemptAbort.signal,
@@ -681,6 +723,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         });
 
         text = '';
+        nativeReasoning = '';
         let lastPublished = 0;
         const publishStreaming = (force = false) => {
           const now = Date.now();
@@ -693,7 +736,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
               projectId,
               role: 'assistant',
               messageType: 'chat',
-              content: text,
+              content: composeAssistantContent(text, nativeReasoning),
               conversationId: conversationId ?? null,
               cliSource: 'openrouter',
               requestId,
@@ -746,6 +789,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           if (part.type === 'start-step') {
             // Prose from a later step used to run into the previous sentence.
             pendingStepBreak = text.trim().length > 0;
+          } else if (part.type === 'reasoning-delta') {
+            // Native reasoning (gpt-oss, DeepSeek, Qwen3...) lands in the same
+            // channel as prompt-guided  thinking so the UI is model-agnostic.
+            const delta = part.text ?? '';
+            if (delta) {
+              nativeReasoning += delta;
+              publishStreaming();
+            }
           } else if (part.type === 'text-delta') {
             if (pendingStepBreak) {
               pendingStepBreak = false;
@@ -889,8 +940,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     if (cancelled) throw new RunCancelledError();
 
-    const finalText =
-      text.trim() ||
+    const finalText = composeAssistantContent(text, nativeReasoning).trim() ||
       finishSummary ||
       `Task completed. Workspace provider: ${workspace.provider}.`;
 

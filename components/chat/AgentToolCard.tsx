@@ -8,6 +8,10 @@ import {
   CircleDashed,
   CircleDot,
   Download,
+  GitBranch,
+  GitPullRequest,
+  Github,
+  FolderDown,
   FilePlus2,
   FileText,
   FolderTree,
@@ -60,6 +64,11 @@ const STYLES: Record<string, { badge: string; icon: string }> = {
   delete_file: { badge: 'text-rose-300 border-rose-400/30 bg-rose-400/10', icon: 'text-rose-300' },
   run_command: { badge: 'text-zinc-200 border-zinc-500/40 bg-zinc-800/80', icon: 'text-zinc-300' },
   update_todo: { badge: 'text-violet-300 border-violet-400/30 bg-violet-400/10', icon: 'text-violet-300' },
+  create_repo: { badge: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/10', icon: 'text-fuchsia-300' },
+  github_push: { badge: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/10', icon: 'text-fuchsia-300' },
+  github_list_repos: { badge: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/10', icon: 'text-fuchsia-300' },
+  github_load_repo: { badge: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/10', icon: 'text-fuchsia-300' },
+  github_create_pr: { badge: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/10', icon: 'text-fuchsia-300' },
 };
 
 const DEFAULT_STYLE = { badge: 'text-zinc-300 border-zinc-600/40 bg-zinc-800/60', icon: 'text-zinc-300' };
@@ -83,6 +92,15 @@ function ToolIcon({ name, className }: { name: string; className: string }) {
       return <TerminalSquare {...props} />;
     case 'update_todo':
       return <ListChecks {...props} />;
+    case 'create_repo':
+    case 'github_push':
+      return <Github {...props} />;
+    case 'github_list_repos':
+      return <GitBranch {...props} />;
+    case 'github_load_repo':
+      return <FolderDown {...props} />;
+    case 'github_create_pr':
+      return <GitPullRequest {...props} />;
     default:
       return <CircleDashed {...props} />;
   }
@@ -120,6 +138,18 @@ export function AgentToolCard({ toolName, kind, content, metadata, isExpanded, o
       return `Tasks ${done}/${tasks.length}`;
     }
     if (toolName === 'run_command') return command || 'Run command';
+    if (toolName === 'github_list_repos') return 'Listing GitHub repositories';
+    if (toolName === 'github_load_repo') {
+      const owner = typeof input.owner === 'string' ? input.owner : '';
+      const repo = typeof input.repo === 'string' ? input.repo : '';
+      return owner && repo ? `Loading ${owner}/${repo}` : 'Loading repository';
+    }
+    if (toolName === 'github_create_pr') return 'Opening pull request';
+    if (toolName === 'create_repo') {
+      const name = typeof input.name === 'string' ? input.name : '';
+      return name ? `Creating ${name}` : 'Creating repository';
+    }
+    if (toolName === 'github_push') return 'Committing and pushing';
     if (toolName === 'search_files') return query ? `Searched "${query}"` : 'Searched';
     if (toolName === 'list_files') return path || 'project root';
     return path || content.split('\n')[0]?.slice(0, 80) || '';

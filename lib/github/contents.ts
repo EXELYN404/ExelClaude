@@ -324,6 +324,35 @@ export async function listBranches(userId: string, owner: string, repo: string) 
   return data.map((branch) => branch.name);
 }
 
+export interface UserRepository {
+  fullName: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
+  private: boolean;
+  description: string | null;
+  updatedAt: string | null;
+}
+
+/** Repositories the connected account can push to, newest activity first. */
+export async function listUserRepositories(userId: string, limit = 50): Promise<UserRepository[]> {
+  const { octokit } = await getOctokitForUser(userId);
+  const { data } = await octokit.rest.repos.listForAuthenticatedUser({
+    per_page: Math.min(Math.max(limit, 1), 100),
+    sort: 'updated',
+    affiliation: 'owner,collaborator,organization_member',
+  });
+  return data.map((repo) => ({
+    fullName: repo.full_name,
+    owner: repo.owner?.login ?? repo.full_name.split('/')[0],
+    name: repo.name,
+    defaultBranch: repo.default_branch ?? 'main',
+    private: Boolean(repo.private),
+    description: repo.description ?? null,
+    updatedAt: repo.updated_at ?? null,
+  }));
+}
+
 export async function createPullRequest(
   userId: string,
   { owner, repo }: RepoRef,

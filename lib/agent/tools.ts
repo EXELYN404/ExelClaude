@@ -65,6 +65,16 @@ export interface ToolCallbacks {
     description?: string;
     private?: boolean;
   }) => Promise<{ fullName: string; url: string }>;
+  /** Repositories the signed-in GitHub account can push to. */
+  listRepositories?: () => Promise<
+    Array<{ fullName: string; defaultBranch: string; private: boolean; description: string | null }>
+  >;
+  /** Mounts another repository's file tree into the active workspace. */
+  loadRepository?: (input: { owner: string; repo: string; branch?: string | null }) => Promise<{
+    fullName: string;
+    branch: string;
+    fileCount: number;
+  }>;
 }
 
 function truncate(value: string, limit = 20_000): string {
@@ -339,6 +349,69 @@ export function createAgentTools(
         const result = await callbacks.pushToGitHub({ message, mode, branch: branch ?? null });
         const link = result.pullRequestUrl ? ` Pull request: ${result.pullRequestUrl}` : '';
         return `Pushed commit ${result.commitSha.slice(0, 7)} to ${result.branch}.${link}`;
+      }),
+    }),
+    github_list_repos: tool({
+      description:
+        'List the GitHub repositories the signed-in account can push to, with their default branch. ' +
+        'Call it before naming a repository you did not create in this conversation.',
+      inputSchema: zodSchema(z.object({ limit: z.number().int().min(1).max(100).optional() })),
+      execute: wrap('github_list_repos', async ({ limit }) => {
+        if (!callbacks.listRepositories) {
+          return 'ERROR: GitHub is not connected. Ask the user to sign in with GitHub first.';
+        }
+        const repos = await callbacks.listRepositories();
+        const slice = repos.slice(0, limit ?? 30);
+        if (slice.length === 0) return 'The account has no repositories yet.';
+        return slice
+          .map(
+            (repo) =>
+              `- ${repo.fullName} (${repo.private ? 'private' : 'public'}, default: ${repo.defaultBranch})` +
+              (repo.description ? ` — ${repo.description}` : ''),
+          )
+          .join('\n');
+      }),
+    }),
+    github_load_repo: tool({
+      description:
+        'Mount an existing GitHub repository into the workspace so its files can be read and edited. ' +
+        'Pass owner and repo (from github_list_repos) and optionally a branch.',
+      inputSchema: zodSchema(
+        z.object({
+          owner: z.string().describe('Repository owner or organization'),
+          repo: z.string().describe('Repository name'),
+          branch: z.string().optional().describe('Branch to mount (default: the repository default)'),
+        }),
+      ),
+      execute: wrap('github_load_repo', async ({ owner, repo, branch }) => {
+        if (!callbacks.loadRepository) {
+          return 'ERROR: GitHub is not connected. Ask the user to sign in with GitHub first.';
+        }
+        const result = await callbacks.loadRepository({ owner, repo, branch: branch ?? null });
+        return `Mounted ${result.fullName}@${result.branch} into the workspace (${result.fileCount} files).`;
+      }),
+    }),
+    github_create_pr: tool({
+      description:
+        'Open a pull request from the current workspace changes against a base branch of the active repository.',
+      inputSchema: zodSchema(
+        z.object({
+          title: z.string().describe('Pull request title'),
+          base: z.string().optional().describe('Base branch (default: the repository default branch)'),
+        }),
+      ),
+      execute: wrap('github_create_pr', async ({ title, base }) => {
+        if (!callbacks.pushToGitHub) {
+          return 'ERROR: No GitHub repository is linked to this project. Connect one first.';
+        }
+        const result = await callbacks.pushToGitHub({
+          message: title,
+          mode: 'pr',
+          branch: base ?? null,
+        });
+        return result.pullRequestUrl
+          ? `Pull request opened: ${result.pullRequestUrl}`
+          : `Pushed commit ${result.commitSha.slice(0, 7)} to ${result.branch}.`;
       }),
     }),
     update_todo: tool({

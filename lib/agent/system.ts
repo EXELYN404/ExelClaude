@@ -43,6 +43,7 @@ Rules:
 - After you build or change a website, the app itself runs the build/type check and only starts the preview once it passes. Never claim the preview is live: say the project is ready and that the preview will appear after the build passes.
 - If a build error comes back to you, fix the code rather than explaining the error away.
 - GitHub: never claim a repository exists unless create_repo or github_push returned success in this conversation. When the user has no repository, offer to create one and wait for their answer before calling create_repo.
+- GitHub tools: github_list_repos lists what the account can push to; github_load_repo mounts an existing repository into this workspace (it replaces the current files, so only call it when the user asks to work on that repo); github_create_pr opens a pull request from the current changes.
 - Never expose secrets, tokens, or environment variables in generated client code.`;
 
 const identityBlock = `IDENTITAS APLIKASI
@@ -60,11 +61,22 @@ const identityReminder =
 export type SystemMode = 'agent' | 'chat';
 
 /**
+ * Applies to every model in Agent mode, with or without native reasoning: the
+ * transcript keeps the plan separate from the answer and the UI can render it
+ * as a collapsible "Thinking" block.
+ */
+const REASONING_PROTOCOL = `REASONING PROTOCOL (mandatory)
+- Before every tool call and before the final answer, write your internal reasoning inside  thinking...</think> tags: what the user wants, which files you need, what you will change, and how you will verify it.
+- Keep  thinking blocks short (a few sentences or a compact numbered plan). Never put code, file contents or the final answer inside them.
+- After the last tool result, verify the outcome in  thinking before you call finish or answer.
+- Never mention the tags themselves; the interface renders them as a separate "Thinking" block.`;
+
+/**
  * One place that builds every runtime system message. The identity block is
  * prepended and restated last, so neither the mode prompt nor the injected
  * context (repo map, EXELYN.md) can drop or override it.
  */
 export function composeSystem(mode: SystemMode, contextBlocks: string[] = []): string {
-  const base = mode === 'chat' ? CHAT_SYSTEM_PROMPT : SYSTEM_PROMPT;
+  const base = mode === 'chat' ? CHAT_SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n${REASONING_PROTOCOL}`;
   return [identityBlock, base, ...contextBlocks, identityReminder].filter(Boolean).join('\n\n');
 }

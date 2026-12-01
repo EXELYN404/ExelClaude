@@ -1,79 +1,72 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Brain, ChevronDown, Loader2 } from 'lucide-react';
 
 interface ThinkingSectionProps {
   content: string;
+  /** True while the block is still being written by the model. */
+  isStreaming?: boolean;
   isExpanded?: boolean;
 }
 
-export default function ThinkingSection({ 
-  content, 
-  isExpanded: initialExpanded = false
+function formatDuration(ms: number): string {
+  return `${Math.max(1, Math.round(ms / 1000))}s`;
+}
+
+export default function ThinkingSection({
+  content,
+  isStreaming = false,
+  isExpanded: initialExpanded = false,
 }: ThinkingSectionProps) {
   const [isExpanded, setIsExpanded] = useState(initialExpanded);
-  
-  // Get first line as title
-  const lines = content.split('\n').filter(line => line.trim());
-  const firstLine = lines[0] || content.substring(0, 100);
-  const restContent = lines.slice(1).join('\n');
-  const hasMoreContent = lines.length > 1;
-  
-  // Parse content for special formatting
-  const formatThinkingContent = (text: string) => {
-    // Split by double asterisks for emphasis
-    const parts = text.split(/\*\*(.*?)\*\*/g);
-    
-    return parts.map((part, index) => {
-      // Odd indices are the emphasized text
-      if (index % 2 === 1) {
-        return (
-          <span key={index} className="font-medium text-zinc-400 ">
-            {part}
-          </span>
-        );
-      }
-      
-      // Format regular text with proper line breaks
-      return part.split('\n').map((line, lineIndex) => (
-        <React.Fragment key={`${index}-${lineIndex}`}>
-          {lineIndex > 0 && <br />}
-          {line}
-        </React.Fragment>
-      ));
-    });
-  };
+  const startedAt = useRef<number>(Date.now());
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (isStreaming) {
+      startedAt.current = Date.now();
+      setFinishedAt(null);
+    } else {
+      setFinishedAt((previous) => previous ?? Date.now());
+    }
+  }, [isStreaming]);
+
+  const label = isStreaming ? 'Thinking...' : `Thought for ${formatDuration((finishedAt ?? Date.now()) - startedAt.current)}`;
 
   return (
-    <div className="my-2 text-sm text-zinc-400 ">
-      {/* Always visible first line */}
-      <div 
-        onClick={() => hasMoreContent && setIsExpanded(!isExpanded)}
-        className={`${hasMoreContent ? 'cursor-pointer hover:text-zinc-400 ' : ''} transition-colors`}
+    <div className="my-2 overflow-hidden rounded-lg border border-white/10 bg-white/[0.02]">
+      <button
+        type="button"
+        onClick={() => setIsExpanded((value) => !value)}
+        aria-expanded={isExpanded}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-zinc-200"
       >
-        <span className="italic">Thinking: </span>
-        <span className="italic">{formatThinkingContent(firstLine.replace(/^\*\*/, '').replace(/\*\*$/, ''))}</span>
-      </div>
-      
-      {/* Expanded content - rest of the thinking */}
-      {hasMoreContent && (
-        <AnimatePresence>
-          {isExpanded && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              style={{ marginTop: '0.5rem', overflow: 'hidden' }}
-            >
-              <div className="italic text-zinc-400 leading-relaxed whitespace-pre-wrap">
-                {formatThinkingContent(restContent)}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      )}
+        {isStreaming ? (
+          <Loader2 size={12} className="shrink-0 animate-spin" />
+        ) : (
+          <Brain size={12} className="shrink-0 text-zinc-500" />
+        )}
+        <span className={`italic ${isStreaming ? 'animate-pulse' : ''}`}>{label}</span>
+        <ChevronDown size={12} className={`ml-auto shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+      </button>
+
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-white/[0.06] px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-zinc-400">
+              {content}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

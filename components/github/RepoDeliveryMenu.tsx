@@ -121,30 +121,7 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [open]);
 
-  const selectRepo = useCallback(async (repo: Repository) => {
-    setSelectedRepo(repo);
-    setBranch(repo.defaultBranch);
-    setBranches([repo.defaultBranch]);
-    setLoadingBranches(true);
-    try {
-      const params = new URLSearchParams({ owner: repo.owner, repo: repo.name });
-      const response = await fetch(`${API_BASE}/api/github/repos?${params.toString()}`, {
-        cache: 'no-store',
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.ok && Array.isArray(payload.branches) && payload.branches.length > 0) {
-        setBranches(payload.branches);
-        setBranch(payload.branches.includes(repo.defaultBranch) ? repo.defaultBranch : payload.branches[0]);
-      }
-    } catch {
-      // Keep the default branch; the import can still proceed.
-    } finally {
-      setLoadingBranches(false);
-    }
-  }, []);
-
-  const handleImport = useCallback(async () => {
-    if (!selectedRepo) return;
+  const importRepo = useCallback(async (repo: Repository, targetBranch: string) => {
     setImporting(true);
     setError(null);
     setImportResult(null);
@@ -153,9 +130,9 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          owner: selectedRepo.owner,
-          repo: selectedRepo.name,
-          branch,
+          owner: repo.owner,
+          repo: repo.name,
+          branch: targetBranch,
           projectId,
         }),
       });
@@ -171,7 +148,37 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
     } finally {
       setImporting(false);
     }
-  }, [selectedRepo, branch, projectId, onImported]);
+  }, [projectId, onImported]);
+
+  const selectRepo = useCallback(async (repo: Repository) => {
+    setSelectedRepo(repo);
+    setBranch(repo.defaultBranch);
+    setBranches([repo.defaultBranch]);
+    setLoadingBranches(true);
+    let target = repo.defaultBranch;
+    try {
+      const params = new URLSearchParams({ owner: repo.owner, repo: repo.name });
+      const response = await fetch(`${API_BASE}/api/github/repos?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(payload.branches) && payload.branches.length > 0) {
+        setBranches(payload.branches);
+        target = payload.branches.includes(repo.defaultBranch) ? repo.defaultBranch : payload.branches[0];
+        setBranch(target);
+      }
+    } catch {
+      // Keep the default branch; the import can still proceed.
+    } finally {
+      setLoadingBranches(false);
+    }
+    await importRepo(repo, target);
+  }, [importRepo]);
+
+  const handleImport = useCallback(async () => {
+    if (!selectedRepo) return;
+    await importRepo(selectedRepo, branch);
+  }, [importRepo, selectedRepo, branch]);
 
   const handlePush = useCallback(async () => {
     if (!selectedRepo) return;
@@ -336,7 +343,7 @@ export function RepoDeliveryMenu({ projectId, onImported }: RepoDeliveryMenuProp
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:opacity-60"
                   >
                     {importing ? <Loader2 size={12} className="animate-spin" /> : <GitBranch size={12} />}
-                    {importing ? 'Memuat repo...' : 'Load Repo'}
+                    {importing ? 'Memuat repo...' : 'Re-sync'}
                   </button>
 
                   <div className="space-y-2 rounded-lg border border-white/10 p-2">
