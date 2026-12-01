@@ -1,3 +1,4 @@
+import { cloudflareProvider } from './cloudflare';
 import { geminiProvider } from './gemini';
 import { githubModelsProvider } from './github-models';
 import { groqProvider } from './groq';
@@ -19,6 +20,7 @@ export type { GatewayProvider, ProviderModelSpec } from './types';
 export const PROVIDERS: GatewayProvider[] = [
   hfSpaceProvider,
   groqProvider,
+  cloudflareProvider,
   kiloProvider,
   geminiProvider,
   githubModelsProvider,
