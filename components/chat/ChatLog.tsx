@@ -2868,7 +2868,7 @@ export default function ChatLog({ projectId, onSessionStatusChange, onProjectSta
       )}
 
       {/* Display messages and logs together */}
-      <div className="flex-1 overflow-y-auto px-8 py-3 space-y-2 custom-scrollbar ">
+      <div className="mx-auto w-full max-w-[860px] flex-1 overflow-y-auto px-6 py-3 space-y-2 custom-scrollbar">
         {isLoading && !hasLoadedOnce && !hasError && (
           <div className="flex items-center justify-center h-32 text-zinc-500 text-sm">
             <div className="flex flex-col items-center">

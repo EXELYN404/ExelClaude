@@ -3197,7 +3197,7 @@ const persistProjectPreferences = useCallback(
             </div>
             
             {/* Prompt composer */}
-            <div className="mb-10 shrink-0 px-3 pb-2 pt-1">
+            <div className="mx-auto mb-3 w-full max-w-[860px] shrink-0 px-3 pb-1 pt-1">
               <CommandRunner
                 projectId={projectId}
                 active={isRunning || hasActiveRequests}
@@ -3241,8 +3241,8 @@ const persistProjectPreferences = useCallback(
           <div className="h-full min-w-0 flex-1 p-2">
             <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0B0B0E]">
               {/* Integrated canvas toolbar */}
-              <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-white/10 px-3">
-                <div className="flex items-center gap-3">
+              <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto">
                   {/* Preview | Code segmented toggle */}
                   <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
                     <button
@@ -3476,7 +3476,7 @@ const persistProjectPreferences = useCallback(
                   )}
                 </div>
                 
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setShowRightPanel(false)}

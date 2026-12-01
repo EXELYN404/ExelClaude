@@ -500,13 +500,13 @@ export default function ChatInput({
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className={`rounded-2xl border border-white/10 bg-[#0B0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_24px_60px_-32px_rgba(0,0,0,0.9)] backdrop-blur-2xl overflow-hidden transition-all duration-200 relative ${
+      className={`rounded-xl border border-white/10 bg-[#0B0B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_40px_-30px_rgba(0,0,0,0.9)] backdrop-blur-2xl overflow-hidden transition-all duration-200 relative ${
       isDragOver
         ? 'border-white/40 bg-white/[0.06]'
         : 'border-white/15'
     }`}
     >
-      <div className="px-3 pt-2.5 pb-2 space-y-2">
+      <div className="px-2.5 pt-2 pb-1.5 space-y-1.5">
         {/* Drag & Drop Overlay */}
         {isDragOver && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/[0.04] backdrop-blur-sm rounded-2xl z-10 pointer-events-none">
@@ -530,7 +530,8 @@ export default function ChatInput({
           id="chatinput"
           placeholder={placeholder}
           disabled={isUploading || isSubmitting}
-          style={{ minHeight: '44px' }}
+          rows={1}
+          style={{ minHeight: '32px', maxHeight: '180px' }}
         />
 
         {selectedElement && (
@@ -554,14 +555,14 @@ export default function ChatInput({
           </div>
         )}
 
-        {/* Row 2: mode toggles */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center rounded-full border border-white/10 bg-white/[0.06] p-0.5">
+        {/* Bottom row: mode, attachments, model, actions */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center rounded-full border border-white/10 bg-white/[0.06] p-0.5">
             <button
               type="button"
               onClick={() => onModeChange?.('act')}
               aria-pressed={mode === 'act'}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
+              className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-all duration-200 ${
                 mode === 'act' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
               title="Agent Mode: AI can read/write files and run commands in your project"
@@ -573,7 +574,7 @@ export default function ChatInput({
               type="button"
               onClick={() => onModeChange?.('chat')}
               aria-pressed={mode === 'chat'}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all duration-200 ${
+              className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-all duration-200 ${
                 mode === 'chat' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
               title="Chat Mode: pure conversation — no tools, no file changes"
@@ -587,7 +588,7 @@ export default function ChatInput({
             <button
               type="button"
               onClick={() => onThinkingModeChange?.(!thinkingMode)}
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 thinkingMode
                   ? 'border-zinc-600 bg-zinc-800 text-white'
                   : 'border-transparent bg-zinc-900 text-zinc-400 hover:text-zinc-100'
@@ -598,47 +599,44 @@ export default function ChatInput({
               <span>Think</span>
             </button>
           )}
-        </div>
 
-        {/* Row 3: attachments, provider/model, submit */}
-        <div className="flex min-w-0 items-center gap-2">
-          {projectId && (
-            supportsImageUpload ? (
-              <button
-                type="button"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
-                title="Lampirkan gambar atau file (PDF, CSV, kode, teks)"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading || disabled}
-              >
-                {isUploading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ImageIcon className="h-3.5 w-3.5" />
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.html,.css,.js,.jsx,.ts,.tsx,.py,.sql,.xml"
-                  multiple
-                  onChange={handleImageUpload}
+          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            {projectId && (
+              supportsImageUpload ? (
+                <button
+                  type="button"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  title="Lampirkan gambar atau file (PDF, CSV, kode, teks)"
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={isUploading || disabled}
-                  className="hidden"
-                />
-              </button>
-            ) : (
-              <div
-                className="flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full text-zinc-600 opacity-50"
-                title="This profile supports text only"
-              >
-                <ImageIcon className="h-3.5 w-3.5" />
-              </div>
-            )
-          )}
+                >
+                  {isUploading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5" />
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.html,.css,.js,.jsx,.ts,.tsx,.py,.sql,.xml"
+                    multiple
+                    onChange={handleImageUpload}
+                    disabled={isUploading || disabled}
+                    className="hidden"
+                  />
+                </button>
+              ) : (
+                <div
+                  className="flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full text-zinc-600 opacity-50"
+                  title="This profile supports text only"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                </div>
+              )
+            )}
 
-          <div className="flex min-w-0 flex-1 items-center">
             <ModelSelector
-              className="min-w-0 max-w-[240px] flex-1"
+              className="min-w-0 max-w-[190px] flex-1"
               options={modelOptionsForCli.map((option) => ({
                 id: option.id,
                 name: option.name,
@@ -653,46 +651,46 @@ export default function ChatInput({
               }}
               disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
             />
-          </div>
 
-          <button
-            id="chatinput-enhance-prompt-button"
-            type="button"
-            onClick={enhancePrompt}
-            disabled={disabled || isEnhancing || isRunning || !message.trim()}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-all duration-150 ease-out hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
-            title="Perjelas Prompt (Enhance)"
-            aria-label="Perjelas Prompt (Enhance)"
-          >
-            <Sparkles className={`h-3.5 w-3.5 ${isEnhancing ? 'animate-pulse' : ''}`} />
-          </button>
-
-          {isRunning && onStop ? (
             <button
-              id="chatinput-stop-message-button"
+              id="chatinput-enhance-prompt-button"
               type="button"
-              onClick={onStop}
-              disabled={isCancelling}
-              className="flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-zinc-700 px-2 text-white transition-all duration-150 ease-out hover:bg-red-600 disabled:cursor-wait disabled:opacity-70"
-              title={isCancelling ? 'Membatalkan…' : 'Stop generation'}
-              aria-label={isCancelling ? 'Membatalkan' : 'Stop generation'}
+              onClick={enhancePrompt}
+              disabled={disabled || isEnhancing || isRunning || !message.trim()}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-all duration-150 ease-out hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+              title="Perjelas Prompt (Enhance)"
+              aria-label="Perjelas Prompt (Enhance)"
             >
-              {isCancelling ? (
-                <span className="text-[10px] font-medium">Membatalkan…</span>
-              ) : (
-                <Square className="h-3 w-3 fill-current" />
-              )}
+              <Sparkles className={`h-3.5 w-3.5 ${isEnhancing ? 'animate-pulse' : ''}`} />
             </button>
-          ) : (
-            <button
-              id="chatinput-send-message-button"
-              type="submit"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-black transition-all duration-150 ease-out hover:bg-zinc-200 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-              disabled={disabled || isSubmitting || isUploading || (!message.trim() && uploadedImages.length === 0) || isRunning}
-            >
-              <SendHorizontal className="h-3.5 w-3.5" />
-            </button>
-          )}
+
+            {isRunning && onStop ? (
+              <button
+                id="chatinput-stop-message-button"
+                type="button"
+                onClick={onStop}
+                disabled={isCancelling}
+                className="flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-zinc-700 px-2 text-white transition-all duration-150 ease-out hover:bg-red-600 disabled:cursor-wait disabled:opacity-70"
+                title={isCancelling ? 'Membatalkan…' : 'Stop generation'}
+                aria-label={isCancelling ? 'Membatalkan' : 'Stop generation'}
+              >
+                {isCancelling ? (
+                  <span className="text-[10px] font-medium">Membatalkan…</span>
+                ) : (
+                  <Square className="h-3 w-3 fill-current" />
+                )}
+              </button>
+            ) : (
+              <button
+                id="chatinput-send-message-button"
+                type="submit"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-black transition-all duration-150 ease-out hover:bg-zinc-200 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
+                disabled={disabled || isSubmitting || isUploading || (!message.trim() && uploadedImages.length === 0) || isRunning}
+              >
+                <SendHorizontal className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
