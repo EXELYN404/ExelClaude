@@ -238,7 +238,7 @@ export interface ImportedRepo {
 
 /**
  * Recursively read a repository branch into flat `{ path, content }` entries
- * ready for `webcontainer.mount()`. Heavy folders, binaries and oversized files
+ * ready to be written into the project sandbox. Heavy folders, binaries and oversized files
  * are skipped so a big repo never blows up the browser workspace.
  */
 export async function importRepositoryTree(

@@ -11,6 +11,7 @@ import { closestSnippet, findEditMatch, reindentReplacement } from './edit-match
 import { PROJECT_MEMORY_FILE } from './context';
 import { syntaxCheck } from './syntax-check';
 import { isRiskyCommand } from '@/lib/chat/commands';
+import { TurnVerification } from './verification';
 
 /**
  * Tools whose second run changes the world again. Once one of these executed in
@@ -69,6 +70,10 @@ export interface ToolCallbacks {
   listRepositories?: () => Promise<
     Array<{ fullName: string; defaultBranch: string; private: boolean; description: string | null }>
   >;
+  /** Per-turn build/type-check tracking; a failed check blocks `finish`. */
+  verification?: TurnVerification;
+  /** Fired only when `finish` was accepted (not refused by the gate). */
+  onFinishAccepted?: () => void;
   /** Mounts another repository's file tree into the active workspace. */
   loadRepository?: (input: { owner: string; repo: string; branch?: string | null }) => Promise<{
     fullName: string;
@@ -111,7 +116,10 @@ export function createAgentTools(
       try {
         const output = await fn(input);
         if (READ_ONLY_TOOLS.has(name)) memo.set(key, output);
-        else memo.clear();
+        else {
+          memo.clear();
+          if (name !== 'finish') callbacks.verification?.noteWrite();
+        }
         await callbacks.onToolFinish?.(name, output, false);
         return output;
       } catch (error) {
@@ -215,6 +223,7 @@ export function createAgentTools(
           if (!approved) return `Cancelled: the user rejected running "${command}".`;
         }
         const result = await callbacks.runCommand(command);
+        callbacks.verification?.noteCommand(command, result.exitCode ?? 1, result.output);
         const header = result.status === 'done' ? `exit code ${result.exitCode}` : result.status;
         return `${header}\n${result.output || '(no output)'}`;
       }),
@@ -504,9 +513,16 @@ export function createAgentTools(
       }),
     }),
     finish: tool({
-      description: 'Call this when the task is complete. Provide a short summary of what changed.',
+      description:
+        'Call this when the task is complete. Provide a short summary of what changed and the verification result. ' +
+        'If you edited files, a build/type check must have passed in this turn or the call is refused.',
       inputSchema: zodSchema(z.object({ summary: z.string() })),
-      execute: wrap('finish', async ({ summary }) => summary),
+      execute: wrap('finish', async ({ summary }) => {
+        const gate = callbacks.verification?.gate?.() ?? null;
+        if (gate) return gate;
+        callbacks.onFinishAccepted?.();
+        return summary;
+      }),
     }),
   };
 

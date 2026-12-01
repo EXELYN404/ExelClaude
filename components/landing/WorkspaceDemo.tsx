@@ -54,7 +54,7 @@ const NAV = [
   { label: 'Settings', icon: <Settings size={11} /> },
 ];
 
-/** Scripted replay of a real workspace session: timing only, no WebContainer, no network. */
+/** Scripted replay of a real workspace session: timing only, no sandbox, no network. */
 function useDemoTimeline() {
   const [prompt, setPrompt] = useState('');
   const [connecting, setConnecting] = useState(false);

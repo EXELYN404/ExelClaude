@@ -1,16 +1,17 @@
 /**
  * GET /api/sandbox/preview/{projectId}/{...path}
  *
- * Streams the sandbox dev server through the app origin so the preview iframe
- * stays same-origin (and therefore keeps the user's session) while the sandbox
- * secret never leaves the server.
+ * Streams the Vercel Sandbox dev server through the app origin. The iframe then
+ * stays same-origin (so the user's session and the app's CSP still apply) and
+ * the sandbox preview domain is never exposed to a third-party frame.
  */
 
 import { isHttpError, requireProjectAccess } from '@/lib/auth/guards';
+import { previewUpstream } from '@/lib/sandbox/vercel';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const DROP_HEADERS = new Set([
@@ -20,6 +21,8 @@ const DROP_HEADERS = new Set([
   'connection',
   'keep-alive',
   'set-cookie',
+  'content-security-policy',
+  'content-security-policy-report-only',
 ]);
 
 interface RouteContext {
@@ -47,41 +50,30 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     return errorResponse(500, 'Preview authorisation failed');
   }
 
-  const base = (process.env.HF_SANDBOX_URL || '').trim().replace(/\/+$/, '');
-  const secret = (process.env.HF_SANDBOX_SECRET || '').trim();
-  if (!base || !secret) {
-    return errorResponse(503, 'Sandbox server is not configured');
+  const upstreamBase = await previewUpstream(projectId);
+  if (!upstreamBase) {
+    return errorResponse(503, 'The preview sandbox is not running. Start the preview first.');
   }
 
-  const upstreamPrefix = (process.env.HF_SANDBOX_PREFIX || '').trim().replace(/\/+$/, '');
   const suffix = rest.length ? `/${rest.join('/')}` : '/';
   const search = new URL(request.url).search;
-  const target = `${base}${upstreamPrefix}/preview/${projectId}${suffix}${search}`;
+  const target = `${upstreamBase}${suffix}${search}`;
   const prefix = `/api/sandbox/preview/${projectId}`;
 
   const headers = new Headers();
-  const contentType = request.headers.get('content-type');
-  const accept = request.headers.get('accept');
-  const range = request.headers.get('range');
-  if (contentType) headers.set('content-type', contentType);
-  if (accept) headers.set('accept', accept);
-  if (range) headers.set('range', range);
-  headers.set('authorization', `Bearer ${secret}`);
+  for (const name of ['content-type', 'accept', 'range', 'accept-language']) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
   headers.set('x-forwarded-prefix', prefix);
+  headers.set('x-forwarded-host', new URL(request.url).host);
 
   const method = request.method.toUpperCase();
-  const body =
-    method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer();
+  const body = method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer();
 
   let upstream: Response;
   try {
-    upstream = await fetch(target, {
-      method,
-      headers,
-      body,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
+    upstream = await fetch(target, { method, headers, body, redirect: 'manual', cache: 'no-store' });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Sandbox unreachable';
     return errorResponse(502, message);
@@ -93,6 +85,8 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
   });
   responseHeaders.set('Cache-Control', 'no-store');
 
+  // Next.js answers with absolute asset paths ("/_next/…"); rebase them on the
+  // proxy prefix so the iframe keeps loading its own bundles.
   const location = upstream.headers.get('location');
   if (location && location.startsWith('/') && !location.startsWith('//')) {
     responseHeaders.set('location', `${prefix}${location}`);

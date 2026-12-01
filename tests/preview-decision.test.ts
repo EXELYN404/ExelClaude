@@ -3,7 +3,7 @@ import {
   PREVIEW_IDLE_TIMEOUT_MS,
   isPreviewIdle,
   shouldSuggestPreview,
-} from '@/lib/webcontainer/preview-decision';
+} from '@/lib/workspace/preview-decision';
 
 describe('shouldSuggestPreview', () => {
   it('stays quiet when the turn left files untouched', () => {

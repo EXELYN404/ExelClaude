@@ -1,7 +1,7 @@
 /**
  * GET /api/projects/[id]/files/fingerprint
  * Cheap change detector: the chat page uses it to decide whether a finished
- * agent turn actually touched files before it boots a WebContainer preview,
+ * agent turn actually touched files before it boots a sandbox preview,
  * which costs hundreds of MB in the browser.
  */
 

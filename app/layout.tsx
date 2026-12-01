@@ -5,6 +5,7 @@ import { I18nProvider } from '@/contexts/I18nContext'
 import { AuthProvider } from '@/contexts/AuthContext'
 import Header from '@/components/layout/Header'
 import type { Metadata, Viewport } from 'next'
+import { Instrument_Serif } from 'next/font/google'
 
 export const metadata: Metadata = {
   title: {
@@ -31,6 +32,16 @@ export const metadata: Metadata = {
   },
 }
 
+// Editorial serif for the workspace greeting: it carries the type hierarchy
+// without shouting, and only the marketing-grade screens use it.
+const editorial = Instrument_Serif({
+  subsets: ['latin'],
+  weight: '400',
+  style: ['normal', 'italic'],
+  display: 'swap',
+  variable: '--font-editorial',
+})
+
 export const viewport: Viewport = {
   themeColor: '#050507',
   colorScheme: 'dark',
@@ -40,7 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <head />
-      <body className="bg-[#050507] text-zinc-100 min-h-screen antialiased">
+      <body className={`bg-[#050507] text-zinc-100 min-h-screen antialiased ${editorial.variable}`}>
         <I18nProvider>
           <AuthProvider>
             <GlobalSettingsProvider>

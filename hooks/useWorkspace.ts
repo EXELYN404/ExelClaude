@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  webcontainerManager,
+  workspaceManager,
   type BootProgress,
   type WorkspaceBootStatus,
   type WorkspaceLogLine,
-} from '@/lib/webcontainer/manager';
-import type { ProjectFileInput } from '@/lib/webcontainer/tree';
+  type ProjectFileInput,
+} from '@/lib/workspace/manager';
 import { sandboxClient } from '@/lib/sandbox/client';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
@@ -18,7 +18,7 @@ interface WorkspaceFileResponse {
   error?: string;
 }
 
-export interface UseWebContainerResult {
+export interface UseWorkspaceResult {
   supported: boolean;
   status: WorkspaceBootStatus;
   message: string;
@@ -37,7 +37,7 @@ export interface UseWebContainerResult {
   clearLogs: () => void;
 }
 
-export function useWebContainer(projectId: string): UseWebContainerResult {
+export function useWorkspace(projectId: string): UseWorkspaceResult {
   const [status, setStatus] = useState<WorkspaceBootStatus>('idle');
   const [message, setMessage] = useState('');
   const [url, setUrl] = useState<string | null>(null);
@@ -47,22 +47,21 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
   const startedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    webcontainerManager.setProjectId(projectId);
-    setSupported(webcontainerManager.supported);
-    // A reachable sandbox server makes the workspace usable even when the
-    // browser cannot run WebContainers (no cross-origin isolation).
+    workspaceManager.setProjectId(projectId);
+    setSupported(workspaceManager.supported);
+    // The workspace is only usable when the server can reach Vercel Sandbox.
     void sandboxClient.available().then((reachable) => {
-      if (reachable) setSupported(true);
+      setSupported(reachable);
     });
   }, [projectId]);
 
   useEffect(() => {
-    const offProgress = webcontainerManager.onProgress(({ status: next, message: text }: BootProgress) => {
+    const offProgress = workspaceManager.onProgress(({ status: next, message: text }: BootProgress) => {
       setStatus(next);
       setMessage(text ?? '');
     });
-    const offUrl = webcontainerManager.onServerReady((nextUrl) => setUrl(nextUrl));
-    const offLog = webcontainerManager.onLog((line) => {
+    const offUrl = workspaceManager.onServerReady((nextUrl) => setUrl(nextUrl));
+    const offLog = workspaceManager.onLog((line) => {
       setLogs((previous) => {
         const next = [...previous, line];
         return next.length > 500 ? next.slice(next.length - 500) : next;
@@ -80,7 +79,7 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
     setError(null);
     try {
       if (startedFor.current && startedFor.current !== projectId) {
-        await webcontainerManager.stop();
+        await workspaceManager.stop();
         setLogs([]);
       }
       const response = await fetch(`${API_BASE}/api/projects/${projectId}/workspace-files`, {
@@ -92,7 +91,7 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
       const payload = (await response.json()) as WorkspaceFileResponse;
       const files = payload.data?.files ?? [];
       startedFor.current = projectId;
-      const nextUrl = await webcontainerManager.start(files, options);
+      const nextUrl = await workspaceManager.start(files, options);
       setUrl(nextUrl);
     } catch (bootError) {
       const text = bootError instanceof Error ? bootError.message : 'Failed to start the preview';
@@ -121,10 +120,10 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
   const startVerified = useCallback(() => bootWorkspace({ verify: true }), [bootWorkspace]);
 
   /** Re-runs the build/type check against the workspace that is already live. */
-  const verify = useCallback(() => webcontainerManager.verify(), []);
+  const verify = useCallback(() => workspaceManager.verify(), []);
 
   const stop = useCallback(async () => {
-    await webcontainerManager.stop();
+    await workspaceManager.stop();
     startedFor.current = null;
     setUrl(null);
     setStatus('idle');
@@ -132,11 +131,11 @@ export function useWebContainer(projectId: string): UseWebContainerResult {
   }, []);
 
   const syncFiles = useCallback(async (files: ProjectFileInput[]) => {
-    await webcontainerManager.syncFiles(files);
+    await workspaceManager.syncFiles(files);
   }, []);
 
   const writeFile = useCallback(async (path: string, content: string) => {
-    await webcontainerManager.writeFile(path, content);
+    await workspaceManager.writeFile(path, content);
   }, []);
 
   const clearLogs = useCallback(() => setLogs([]), []);

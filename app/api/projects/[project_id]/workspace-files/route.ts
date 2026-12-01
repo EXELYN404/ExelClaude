@@ -1,6 +1,6 @@
 /**
  * GET /api/projects/[id]/workspace-files
- * Flat snapshot of the project's files, consumed by the browser WebContainer
+ * Flat snapshot of the project's files, consumed by the workspace runtime
  * runtime when it boots a workspace.
  */
 

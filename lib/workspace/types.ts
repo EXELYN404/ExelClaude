@@ -15,7 +15,7 @@ export type WorkspaceProvider = 'memory' | 'github';
 /**
  * A project's virtual filesystem. The agent never touches the host disk: files
  * live in the database and are mounted into the user's browser at preview time
- * (WebContainers), so no server-side sandbox is involved.
+ * (a Vercel Sandbox microVM mirrors it for execution and previews).
  */
 export interface Workspace {
   readonly provider: WorkspaceProvider;

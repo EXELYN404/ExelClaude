@@ -593,8 +593,8 @@ export default function HomePage() {
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex-1 flex items-center justify-center p-8">
           <div className="w-full max-w-4xl">
-            <div className="text-center mb-12">
-              <div className="mb-6 flex justify-center">
+            <div className="text-center mb-7">
+              <div className="mb-4 flex justify-center">
                 <Image
                   src="/exelyn-logo.svg"
                   alt="EXELYN AI"
@@ -654,7 +654,7 @@ export default function HomePage() {
                   placeholder={t('landing.placeholder')}
                   disabled={isCreatingProject}
                   className="flex w-full rounded-md px-2 py-2 placeholder:text-zinc-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 resize-none text-[16px] leading-snug md:text-base focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent focus:bg-transparent flex-1 text-zinc-100 overflow-y-auto"
-                  style={{ height: '120px' }}
+                  style={{ height: '104px' }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       if (e.metaKey || e.ctrlKey) {

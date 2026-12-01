@@ -16,9 +16,10 @@ one.
 | Database | Supabase Postgres via Prisma (`DATABASE_URL` pooler + `DIRECT_URL` direct) |
 | Agent | Vercel AI SDK tool-calling loop over OpenRouter / Anthropic / OpenAI-compatible HTTP APIs |
 | API keys | Server `LLM_API_KEY` with a per-request usage ledger (no cap), or per-user BYOK (encrypted) |
-| Files | `project_files` in Postgres, mounted into the browser workspace at preview time |
+| Files | `project_files` in Postgres; mirrored into the project's Vercel Sandbox before commands and previews |
 | Realtime | SSE (`GET /api/chat/:id/stream`) tailing a Postgres event log |
-| Preview | StackBlitz WebContainers in the user's browser (`@webcontainer/api`), served into an iframe |
+| Workspace runtime | Vercel Sandbox (`@vercel/sandbox`) microVM per project — commands, `npm install`, dev server and preview all run server-side |
+| Preview | The sandbox's dev server port, proxied through `/api/sandbox/preview/:projectId/*` into the preview iframe |
 | GitHub | Octokit with the user's OAuth token; list/link/create repositories, read files, and commit/push after each run |
 | Assets | Supabase Storage bucket `project-assets` |
 
@@ -81,6 +82,12 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
 - `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (Supabase provider configuration)
 - `NEXT_PUBLIC_APP_URL`
+- `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`: credentials for the
+  Vercel Sandbox runtime. On Vercel itself the OIDC token is used automatically;
+  locally you need a personal token with sandbox access.
+- `SANDBOX_PREVIEW_PORT` (default `3000`), `SANDBOX_VCPUS` (default `2`),
+  `SANDBOX_TIMEOUT_MS` (default 45 min), `SANDBOX_IDLE_MS` (default 15 min):
+  microVM sizing and lifetime.
 
 ## How a run works
 
@@ -89,12 +96,42 @@ See [`.env.example`](./.env.example) for the full list. The important groups:
 2. The agent resolves the LLM config: user BYOK key first, then the server key.
    Nothing is blocked on quota; each request is appended to the usage ledger.
 3. Tools (`list_files`, `read_file`, `write_file`, `delete_file`, `finish`, and
-   `run_command` when a sandbox is available) operate on the project workspace.
-4. Assistant text is persisted and published to `realtime_events`; the browser
+   `run_command`) operate on the project workspace. Writes go to Postgres and are
+   mirrored into the sandbox, so a command the agent runs next sees the new code.
+4. After editing files, the turn is not allowed to finish until a build/type
+   check passes: a refused `finish` returns the compiler output to the model, which
+   fixes it and re-runs the check (up to three refusals). Each check is rendered as
+   a pass/fail card in the transcript.
+5. Assistant text is persisted and published to `realtime_events`; the browser
    receives it over SSE.
-5. If the project is linked to GitHub, the workspace can be committed and pushed
+6. If the project is linked to GitHub, the workspace can be committed and pushed
    from the GitHub service card (or automatically after a run). A project can
    link an existing repository or create a new one from the GitHub connection modal.
+
+## Workspace runtime (Vercel Sandbox)
+
+Every project runs in its own Vercel Sandbox microVM. Nothing executes in the
+browser tab any more: there is no StackBlitz boot, no COOP/COEP isolation, and no
+client-side process manager.
+
+| Piece | Where |
+|---|---|
+| Runtime | `lib/sandbox/vercel.ts` — create/resume the named sandbox, sync files, run commands, start/stop the dev server, read logs |
+| Client | `lib/sandbox/client.ts` — typed fetch wrapper for the API routes |
+| Manager | `lib/workspace/manager.ts` — joined `workspaceManager` used by the terminal, preview panel and hooks |
+| Routes | `POST /api/sandbox` (status/start/stop), `POST /api/sandbox/exec`, `GET|POST /api/sandbox/preview/:projectId/*` |
+| Agent | `run_command` calls `runCommand()` directly; file writes are mirrored by `lib/workspace/sandbox-mirror.ts` |
+
+- Sandboxes are addressed by name (`exelyn-<projectId>`), so no id juggling is
+  needed; `projects.sandbox_id` records the name and `sandbox_provider` is `vercel`.
+- The dev server is started **detached** (`npm run dev`, `PORT=3000`). A foreground
+  exec is killed with exit 143 as soon as its session ends, which also kills the
+  server it spawned — that is why `detached: true` matters.
+- Relative file paths in `writeFiles`/`readFile` resolve against `/vercel`, the
+  same working directory `runCommand` uses.
+- The preview iframe points at `/api/sandbox/preview/:projectId/`, which proxies
+  to the sandbox port bound for the preview and rewrites `Location` and cookie
+  domains so navigation stays inside the proxy.
 
 ## BYOK and usage reporting
 

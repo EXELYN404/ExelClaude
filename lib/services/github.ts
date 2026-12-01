@@ -365,7 +365,7 @@ export async function pushWorkspaceToGitHub(
 
 /**
  * Download a repository branch into the project workspace so the agent and the
- * browser WebContainer work on the user's real code.
+ * project sandbox work on the user's real code.
  */
 export async function importRepositoryIntoProject(
   userId: string,

@@ -1,6 +1,9 @@
 /**
- * CodeAct bridge: the agent asks for a shell command, the browser executes it
- * inside the WebContainer, and the output travels back through metadata_json.
+ * Shell-command metadata.
+ *
+ * Commands used to be relayed to the browser for execution; they now run inside
+ * the project's Vercel Sandbox, so the metadata helpers survive only for
+ * transcripts written by the relay and for risk classification.
  */
 
 export type CommandStatus = 'pending' | 'done' | 'expired';

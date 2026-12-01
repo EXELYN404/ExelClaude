@@ -194,6 +194,11 @@ const en = {
   'greeting.status.repo': 'Connected to {repo}',
   'greeting.status.github': 'GitHub linked as {login}',
   'greeting.status.guest': 'Guest session — sign in to save your work',
+
+  'verify.running': 'Running build & type check…',
+  'verify.retrying': 'Fixing build errors…',
+  'verify.passed': 'Build & type check passed',
+  'verify.failed': 'Build failed — fixing it',
 };
 
 export type MessageKey = keyof typeof en;
@@ -384,6 +389,11 @@ const id: Record<MessageKey, string> = {
   'greeting.status.repo': 'Terhubung ke {repo}',
   'greeting.status.github': 'GitHub terhubung sebagai {login}',
   'greeting.status.guest': 'Sesi tamu — masuk untuk menyimpan pekerjaan',
+
+  'verify.running': 'Menjalankan build & type check…',
+  'verify.retrying': 'Memperbaiki error build…',
+  'verify.passed': 'Build & type check lolos',
+  'verify.failed': 'Build gagal — sedang diperbaiki',
 };
 
 export const dictionaries: Record<Locale, Record<MessageKey, string>> = { en, id };

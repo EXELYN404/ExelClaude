@@ -1,7 +1,7 @@
 /**
- * The WebContainer preview (Node + npm install + dev server inside the tab)
- * costs 600MB-1.3GB, so it never boots on its own: a finished agent turn only
- * flags it as ready, and an idle preview is torn down again.
+ * A sandbox preview bills for as long as its microVM runs, so it never boots on
+ * its own: a finished agent turn only flags it as ready, and an idle preview is
+ * torn down again.
  */
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;

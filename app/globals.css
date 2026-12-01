@@ -36,6 +36,12 @@
 }
 
 @layer components {
+  /* Editorial serif face (Instrument Serif via next/font). */
+  .font-editorial {
+    font-family: var(--font-editorial), 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+    font-weight: 400;
+  }
+
   /* Modern gradient modal background with subtle pattern */
   .modal-backdrop {
     background:

@@ -88,7 +88,7 @@ export async function POST(_request: NextRequest, { params }: RouteContext) {
         errorCount: 0,
         errors: [],
         rawOutput:
-          'Type check runs inside the browser preview (WebContainers). Start the preview to type-check this project.',
+          'Type check runs inside the project sandbox. Start the workspace to type-check this project.',
         durationMs: 0,
       });
     }

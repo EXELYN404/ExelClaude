@@ -4,14 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTranslation } from '@/contexts/I18nContext';
-import { dictionaries, type MessageKey } from '@/lib/i18n/dictionaries';
+import { dayPartFor, greetingPool, type GreetingState } from '@/lib/i18n/greetings';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 const RECENT_KEY = 'exelyn.greeting.recent';
-const RECENT_LIMIT = 5;
-
-type DayPart = 'morning' | 'afternoon' | 'evening' | 'night' | 'weekend';
-type Scenario = 'guest' | 'new' | 'returning' | 'repo';
+const RECENT_LIMIT = 8;
 
 interface ProjectSummary {
   id: string;
@@ -19,16 +16,6 @@ interface ProjectSummary {
   services?: {
     github?: { connected?: boolean; metadata?: Record<string, unknown> | null };
   };
-}
-
-function dayPartFor(date: Date): DayPart {
-  const day = date.getDay();
-  if (day === 0 || day === 6) return 'weekend';
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 12) return 'morning';
-  if (hour >= 12 && hour < 17) return 'afternoon';
-  if (hour >= 17 && hour < 22) return 'evening';
-  return 'night';
 }
 
 function readRecent(): string[] {
@@ -41,9 +28,9 @@ function readRecent(): string[] {
   }
 }
 
-function rememberRecent(id: string): void {
+function rememberRecent(line: string): void {
   try {
-    const next = [id, ...readRecent().filter((entry) => entry !== id)].slice(0, RECENT_LIMIT);
+    const next = [line, ...readRecent().filter((entry) => entry !== line)].slice(0, RECENT_LIMIT);
     window.sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {
     // Anti-repeat memory is a nicety; the greeting still renders without it.
@@ -75,13 +62,13 @@ interface DynamicGreetingProps {
 }
 
 export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { user, loading: authLoading } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [githubLogin, setGithubLogin] = useState<string | null>(null);
-  const [greetingId, setGreetingId] = useState<MessageKey | null>(null);
+  const [greeting, setGreeting] = useState('');
   const lastSignature = useRef('');
 
   useEffect(() => {
@@ -143,7 +130,7 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
     return repoNameFor(withRepo) ?? null;
   }, [projects]);
 
-  const scenario: Scenario = !user
+  const state: GreetingState = !user
     ? 'guest'
     : projects === null
       ? 'returning'
@@ -153,39 +140,27 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
           ? 'repo'
           : 'returning';
 
-  const dayPart: DayPart = now ? dayPartFor(now) : 'morning';
+  const part = now ? dayPartFor(now) : 'morning';
 
-  const pool = useMemo<MessageKey[]>(() => {
-    if (scenario === 'guest') return ['greeting.guest.1', 'greeting.guest.2', 'greeting.guest.3'];
-    if (scenario === 'repo') return ['greeting.repo.1', 'greeting.repo.2', 'greeting.repo.3'];
-    const prefix = scenario === 'new' ? 'greeting.new' : 'greeting.returning';
-    const part = dayPart === 'weekend' ? 'weekend' : dayPart;
-    return [
-      `${prefix}.${part}.1`,
-      `${prefix}.${part}.2`,
-      `${prefix}.${part}.3`,
-    ].filter((key): key is MessageKey => key in dictionaries.en) as MessageKey[];
-  }, [scenario, dayPart]);
+  const pool = useMemo(
+    () => greetingPool({ locale, state, part, name, repo: activeRepo }),
+    [locale, state, part, name, activeRepo],
+  );
 
-  // Pick a greeting the user has not seen in the last five rolls. The signature
-  // re-rolls when the scenario, the day part or an explicit "new chat" changes.
+  // Skip anything shown in the last few rolls. The signature re-rolls only when
+  // the context actually changed, so a re-render never swaps the line.
   useEffect(() => {
-    if (!mounted) return;
-    const signature = `${scenario}|${dayPart}|${seed}`;
+    if (!mounted || pool.length === 0) return;
+    const signature = `${state}|${part}|${locale}|${seed}`;
     if (lastSignature.current === signature) return;
     lastSignature.current = signature;
     const recent = readRecent();
-    const fresh = pool.filter((key) => !recent.includes(key));
+    const fresh = pool.filter((line) => !recent.includes(line));
     const candidates = fresh.length > 0 ? fresh : pool;
     const chosen = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
-    if (!chosen) return;
     rememberRecent(chosen);
-    setGreetingId(chosen);
-  }, [mounted, seed, pool, scenario, dayPart]);
-
-  const greetingText = greetingId
-    ? t(greetingId, { name, repo: activeRepo ?? 'the repository' })
-    : '';
+    setGreeting(chosen);
+  }, [mounted, seed, pool, state, part, locale]);
 
   const statusText = (() => {
     if (!user) return t('greeting.status.guest');
@@ -201,26 +176,34 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
   // Wait for the project list so a first-time builder never flashes a
   // "welcome back" line before the data lands.
   const dataReady = !authLoading && (user ? projects !== null : true);
-  const ready = mounted && dataReady && greetingText.length > 0;
+  const ready = mounted && dataReady && greeting.length > 0;
 
   return (
-    <div className="mb-8 min-h-[104px] text-center">
+    <div className="mb-6 text-center">
       <motion.h1
-        initial={{ opacity: 0, y: 8 }}
-        animate={ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
-        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="mx-auto max-w-2xl text-balance text-[19px] font-normal leading-[1.35] tracking-[-0.022em] text-zinc-100 sm:text-[23px]"
+        initial={{ opacity: 0, y: 10 }}
+        animate={ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        className="font-editorial mx-auto max-w-2xl text-balance text-2xl leading-[1.15] tracking-tight text-zinc-100 sm:text-3xl md:text-4xl"
         aria-live="polite"
       >
-        {greetingText}
+        {greeting}
       </motion.h1>
       <motion.p
         initial={{ opacity: 0 }}
         animate={ready ? { opacity: 1 } : { opacity: 0 }}
-        transition={{ duration: 0.45, delay: 0.12 }}
-        className="mx-auto mt-2.5 flex max-w-2xl items-center justify-center gap-2 text-[12px] text-zinc-500"
+        transition={{ duration: 0.45, delay: 0.1 }}
+        className="mx-auto mt-3 flex max-w-2xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12.5px] text-zinc-500"
       >
-        {statusText ? <span>{statusText}</span> : null}
+        {statusText ? (
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.55)]"
+              aria-hidden="true"
+            />
+            <span>{statusText}</span>
+          </span>
+        ) : null}
         {!user && !authLoading ? (
           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-zinc-400">
             @EXELYN404

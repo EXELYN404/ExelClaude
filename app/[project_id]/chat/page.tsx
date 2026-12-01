@@ -16,8 +16,7 @@ import LiveActivityChip, { type AgentActivity } from '@/components/chat/LiveActi
 import UsagePanel from '@/components/usage/UsagePanel';
 import ChatInput, { type SelectedPreviewElement } from '@/components/chat/ChatInput';
 import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
-import CommandRunner from '@/components/chat/CommandRunner';
-import { webcontainerManager, WorkspaceVerificationError } from '@/lib/webcontainer/manager';
+import { workspaceManager, WorkspaceVerificationError } from '@/lib/workspace/manager';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { useTranslation } from '@/contexts/I18nContext';
 import type { MessageKey } from '@/lib/i18n/dictionaries';
@@ -25,13 +24,13 @@ import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
 import { useUserRequests } from '@/hooks/useUserRequests';
-import { useWebContainer } from '@/hooks/useWebContainer';
+import { useWorkspace } from '@/hooks/useWorkspace';
 import { RepoDeliveryMenu } from '@/components/github/RepoDeliveryMenu';
 import {
   PREVIEW_IDLE_TIMEOUT_MS,
   isPreviewIdle,
   shouldSuggestPreview,
-} from '@/lib/webcontainer/preview-decision';
+} from '@/lib/workspace/preview-decision';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getDefaultModelForCli, getModelDisplayName } from '@/lib/constants/cliModels';
 import {
@@ -308,7 +307,7 @@ export default function ChatPage() {
   useEffect(() => {
     const message = agentActivity?.message?.trim();
     if (agentActivity?.state !== 'running' || !message) return;
-    webcontainerManager.writeToTerminal(`\x1b[2m» ${message}\x1b[0m\r\n`);
+    workspaceManager.writeToTerminal(`\x1b[2m» ${message}\x1b[0m\r\n`);
   }, [agentActivity]);
   // True when this page was opened from the home composer; used to play the
   // "chat area slides down" entrance once, not on every visit.
@@ -410,7 +409,7 @@ export default function ChatPage() {
     syncFiles: syncWorkspaceFiles,
     writeFile: writeWorkspaceFile,
     clearLogs: clearWorkspaceLogs,
-  } = useWebContainer(projectId);
+  } = useWorkspace(projectId);
   const workspaceFailedRef = useRef(false);
 
   useEffect(() => {
@@ -878,7 +877,7 @@ const persistProjectPreferences = useCallback(
     }
   }, [projectId, startDeploymentPolling]);
 
-  // Boots the browser-native WebContainer: mount files, npm install, then npm run dev.
+  // Boots the project's Vercel Sandbox: sync files, then npm install and npm run dev.
   const start = useCallback(async () => {
     setIsStartingPreview(true);
     setPreviewError(null);
@@ -926,7 +925,7 @@ const persistProjectPreferences = useCallback(
     }
   }, [previewUrl, currentRoute]);
 
-  // Push the latest database files into the running WebContainer so the dev
+  // Push the latest database files into the running sandbox so the dev
   // server picks up agent edits without a full reboot.
   const syncProjectIntoWorkspace = useCallback(async () => {
     try {
@@ -2528,7 +2527,7 @@ const persistProjectPreferences = useCallback(
     }
   }, [projectId, isCheckingTypes]);
 
-  // Preview logs stream from the WebContainer process output
+  // Preview logs stream from the sandbox runtime
   const loadPreviewLogs = useCallback(async () => {
     setIsLoadingPreviewLogs(true);
     setPreviewLogs(
@@ -2777,7 +2776,7 @@ const persistProjectPreferences = useCallback(
   // Auto control preview server and refresh tree/preview when an AI turn completes
   const previousActiveState = useRef(false);
 
-  // A WebContainer preview costs hundreds of MB, so only boot one when a turn
+  // A sandbox preview bills while its microVM runs, so only boot one when a turn
   // actually changed files. The fingerprint is primed on load and updated after
   // every turn.
   const lastFilesFingerprintRef = useRef<string | null>(null);
@@ -2818,7 +2817,7 @@ const persistProjectPreferences = useCallback(
     autoVerifyBusy.current = true;
     setAutoVerify({ state: 'running', message: 'Menjalankan build & type check…' });
     try {
-      if (webcontainerManager.isRunning) {
+      if (workspaceManager.isRunning) {
         await syncProjectIntoWorkspace();
         await verifyWorkspace();
       } else {
@@ -2881,7 +2880,7 @@ const persistProjectPreferences = useCallback(
     if (!hasActiveRequests) {
       if (previousActiveState.current) {
         // Boot the preview only once a turn actually produced changes; booting a
-        // WebContainer for an idle page costs hundreds of MB for nothing.
+        // sandbox for an idle page burns a running microVM for nothing.
         // The preview runtime costs hundreds of MB, so a finished turn only
         // flags it as ready; the user decides when to spend that memory.
         if (!previewUrl && !isStartingPreview && !workspaceFailedRef.current && workspaceStatus === 'idle') {
@@ -2919,7 +2918,7 @@ const persistProjectPreferences = useCallback(
   }, [hasActiveRequests, previewUrl, isStartingPreview, workspaceStatus, start, fetchFilesFingerprint, loadTree, selectedFile, hasUnsavedChanges, reloadCurrentFile, syncProjectIntoWorkspace, refreshPreview, showHistoryPanel, loadHistory, runPreviewPipeline]);
 
   // Tear the preview down after a stretch without interaction; one click brings
-  // it back. A running WebContainer holds hundreds of MB even while unused.
+  // it back. A running sandbox keeps billing even while unused.
   useEffect(() => {
     if (!previewUrl) return;
 
@@ -3201,11 +3200,6 @@ const persistProjectPreferences = useCallback(
             
             {/* Prompt composer */}
             <div className="mx-auto mb-3 w-full max-w-[860px] shrink-0 px-3 pb-1 pt-1">
-              <CommandRunner
-                projectId={projectId}
-                active={isRunning || hasActiveRequests}
-                onEnsureWorkspace={start}
-              />
               <ApprovalPrompt projectId={projectId} active={isRunning || hasActiveRequests} />
               <LiveActivityChip activity={agentActivity} visible />
               <div className="mt-1.5">

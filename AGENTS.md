@@ -14,22 +14,50 @@ EXELYN AI (ExelClaude) — Next.js 15 + Supabase + Prisma multi-tenant AI app bu
 - `npm run deploy:prod` — Vercel production (needs `VERCEL_TOKEN`, scope `exelynbooks-2481`) → https://exelyn-ai.vercel.app.
 - After a sandbox restart, follow `RECOVERY.md`.
 
-## Workspace runtime (Live Preview + Terminal)
+## Workspace runtime (Sandbox + Terminal + Preview)
 
-Both run in the user's browser through StackBlitz WebContainers (`@webcontainer/api`). E2B and `SANDBOX_PROVIDER` were removed; there is no server-side sandbox.
+Code execution is server-side: each project gets a **Vercel Sandbox** microVM
+(`@vercel/sandbox`). StackBlitz WebContainers, `@webcontainer/api`, E2B and
+`SANDBOX_PROVIDER` are all gone — the browser only talks to our API routes.
 
-- `lib/webcontainer/manager.ts` — page singleton: boot → mount → `npm install` → `npm run dev`, exposes the server-ready URL and a `jsh` shell. `start()` is idempotent: a second call returns the running URL instead of spawning a duplicate dev server (`EADDRINUSE :::3000`).
-- `lib/webcontainer/tree.ts` — flat `project_files` rows → nested `FileSystemTree`.
-- `hooks/useWebContainer.ts` — boot status machine + streamed process logs.
-- `components/workspace/WorkspaceTerminal.tsx` — xterm shell bound to the container.
-- `GET /api/projects/[id]/workspace-files` — flat file snapshot the browser mounts.
-- COOP `same-origin` + COEP `credentialless` are set only for `/app` and `/:projectId/chat`; `WebContainer.boot({ coep: 'credentialless' })` must stay in sync with those headers.
+- `lib/sandbox/vercel.ts` — owns the VM: `getOrCreateProjectSandbox()`,
+  `syncWorkspaceToSandbox()`, `runCommand()`, `startPreview()` (detached
+  `npm run dev`), `stopPreview()`, `previewStatus()`, `readPreviewLogs()`.
+- `lib/sandbox/client.ts` — typed client (`sandboxClient.*`, `previewUrlFor`).
+- `lib/workspace/manager.ts` — `workspaceManager`, used by `hooks/useWorkspace.ts`,
+  `components/workspace/WorkspaceTerminal.tsx` and the chat page.
+- Routes: `POST /api/sandbox` (status/start/stop/files/sync), `POST /api/sandbox/exec`,
+  `GET|POST /api/sandbox/preview/:projectId/*` (port proxy that rewrites
+  `Location` + `Set-Cookie`).
+- `lib/workspace/sandbox-mirror.ts` — decorates the DB `Workspace` so every write
+  is mirrored into the live VM.
+
+Getting the runtime right:
+
+- Start the dev server with `detached: true`. A foreground exec dies with exit
+  143 when its session ends and takes the child process group with it.
+- `runCommand` and relative file paths both resolve against `/vercel`
+  (there is no `/vercel/sandbox` directory).
+- Sandboxes are named `exelyn-<projectId>`; `projects.sandbox_id` stores that
+  name, and `sandbox_provider = 'vercel'`.
+- Credentials: `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID` locally;
+  on Vercel the OIDC token is used automatically.
+
+## Agent verification loop
+
+`lib/agent/verification.ts` tracks edits and build results per turn. A `finish`
+call after an edit is refused until a build/type check has passed since the last
+write (max 3 refusals), and the refusal text carries the compiler output back to
+the model. Each verification run is published as a `kind: 'verification'`
+message and rendered by `components/chat/VerificationCard.tsx`.
 
 ## Known constraints
 
 - The embedded preview iframe cannot be verified in headless Chromium: third-party Service Worker registration is denied there ("The user denied permission to use Service Worker") and the preview shows StackBlitz's `no-server` page. Container boot, dev server (`STATUS 200` from inside the shell) and the terminal do verify; the iframe needs a real Chrome.
 - The pooler for this project lives on `aws-1-ap-southeast-1.pooler.supabase.com`; `aws-0` answers TCP but closes the connection (`P1001`). Transaction pooling takes `search_path` from the URL, so `DATABASE_URL` needs `&schema=public` or Prisma returns `42P01` for tables that exist.
 - Supabase `DATABASE_URL` uses the pooler with `connection_limit=5`. A value of `1` causes Prisma P2024 pool timeouts under parallel API calls.
+- Sandbox previews cost money while the microVM runs: `SANDBOX_IDLE_MS` stops
+  an idle VM, so do not boot one on page load.
 - Do not `git add -A` while `.next-prod/` exists: its 138 MB webpack packs are rejected by GitHub and by the Vercel CLI upload.
 
 ## Status (2026-12-01)

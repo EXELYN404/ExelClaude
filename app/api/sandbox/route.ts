@@ -1,29 +1,37 @@
 /**
  * POST /api/sandbox
  *
- * Thin, authenticated proxy in front of the Hugging Face sandbox Space. The
- * shared secret stays on the server; the browser only ever talks to this route.
+ * Authenticated control plane for the project's Vercel Sandbox. The browser
+ * never holds Vercel credentials: every action is authorised here and executed
+ * through `lib/sandbox/vercel`.
  */
 
 import { NextResponse } from 'next/server';
 import { isHttpError, requireProjectAccess, requireUser } from '@/lib/auth/guards';
+import {
+  deleteFile,
+  destroySandbox,
+  editFile,
+  ensureSandbox,
+  isSandboxAvailable,
+  listFiles,
+  previewStatus,
+  readFile,
+  repoMap,
+  runCommand,
+  startPreview,
+  stopPreview,
+  sweepIdle,
+  writeFile,
+} from '@/lib/sandbox/vercel';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const DEFAULT_TIMEOUT_MS = 30_000;
 
 type Payload = Record<string, unknown>;
-
-interface ActionRoute {
-  path: string;
-  /** Project-scoped actions must pass the project access check. */
-  projectScoped: boolean;
-  timeoutMs?: number;
-  body?: (payload: Payload, projectId: string) => Payload;
-}
 
 function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -34,118 +42,105 @@ function requireString(value: unknown, field: string): string {
   return value;
 }
 
-const ACTIONS: Record<string, ActionRoute> = {
-  health: { path: '/api/health', projectScoped: false, timeoutMs: 8_000 },
-  repo_map: {
-    path: '/api/repo_map',
+interface Action {
+  projectScoped: boolean;
+  run: (projectId: string, payload: Payload) => Promise<unknown>;
+}
+
+const ACTIONS: Record<string, Action> = {
+  health: {
+    projectScoped: false,
+    run: async () => {
+      if (!(await isSandboxAvailable())) throw new Error('Vercel Sandbox is not configured');
+      return { status: 'ok' };
+    },
+  },
+  ensure: {
     projectScoped: true,
-    timeoutMs: 20_000,
-    body: (_payload, projectId) => ({ project_id: projectId }),
+    run: async (projectId) => {
+      const sandbox = await ensureSandbox(projectId);
+      return { sandboxId: sandbox.name, status: sandbox.status };
+    },
+  },
+  repo_map: {
+    projectScoped: true,
+    run: (projectId) => repoMap(projectId),
   },
   list_files: {
-    path: '/api/files/list',
     projectScoped: true,
-    body: (payload, projectId) => ({ project_id: projectId, path: asString(payload.path) }),
+    run: async (projectId, payload) => ({ files: await listFiles(projectId, asString(payload.path)) }),
   },
   read_file: {
-    path: '/api/files/read',
     projectScoped: true,
-    body: (payload, projectId) => ({ project_id: projectId, path: requireString(payload.path, 'path') }),
+    run: async (projectId, payload) => {
+      const path = requireString(payload.path, 'path');
+      return { path, content: await readFile(projectId, path) };
+    },
   },
   write_file: {
-    path: '/api/files/write',
     projectScoped: true,
-    timeoutMs: 45_000,
-    body: (payload, projectId) => ({
-      project_id: projectId,
-      path: requireString(payload.path, 'path'),
-      content: asString(payload.content),
-    }),
+    run: async (projectId, payload) => {
+      const path = requireString(payload.path, 'path');
+      const content = asString(payload.content);
+      await writeFile(projectId, path, content);
+      return { path, bytes: Buffer.byteLength(content, 'utf8') };
+    },
   },
   edit_file: {
-    path: '/api/files/edit',
     projectScoped: true,
-    body: (payload, projectId) => ({
-      project_id: projectId,
-      path: requireString(payload.path, 'path'),
-      old_text: requireString(payload.oldText, 'oldText'),
-      new_text: asString(payload.newText),
-      replace_all: Boolean(payload.replaceAll),
-    }),
+    run: async (projectId, payload) => {
+      const path = requireString(payload.path, 'path');
+      const replacements = await editFile(
+        projectId,
+        path,
+        requireString(payload.oldText, 'oldText'),
+        asString(payload.newText),
+        Boolean(payload.replaceAll),
+      );
+      return { path, replacements };
+    },
   },
   delete_file: {
-    path: '/api/files/delete',
     projectScoped: true,
-    body: (payload, projectId) => ({ project_id: projectId, path: requireString(payload.path, 'path') }),
+    run: async (projectId, payload) => {
+      const path = requireString(payload.path, 'path');
+      await deleteFile(projectId, path);
+      return { path, deleted: true };
+    },
   },
   run_command: {
-    path: '/api/terminal/exec',
     projectScoped: true,
-    timeoutMs: 150_000,
-    body: (payload, projectId) => ({
-      project_id: projectId,
-      command: requireString(payload.command, 'command'),
-      cwd: asString(payload.cwd),
-      timeout: Number(payload.timeout) || 120,
-    }),
+    run: (projectId, payload) =>
+      runCommand(
+        projectId,
+        requireString(payload.command, 'command'),
+        asString(payload.cwd) || undefined,
+        Math.min(Number(payload.timeout) || 120, 300) * 1_000,
+      ),
   },
   start_preview: {
-    path: '/api/preview/start',
     projectScoped: true,
-    body: (payload, projectId) => ({ project_id: projectId, force: Boolean(payload.force) }),
+    run: (projectId, payload) => startPreview(projectId, Boolean(payload.force)),
   },
   stop_preview: {
-    path: '/api/preview/stop',
     projectScoped: true,
-    body: (_payload, projectId) => ({ project_id: projectId }),
+    run: async (projectId) => {
+      await stopPreview(projectId);
+      return { stopped: true };
+    },
   },
   preview_status: {
-    path: '/api/preview/status',
     projectScoped: true,
-    body: (_payload, projectId) => ({ project_id: projectId }),
+    run: (projectId) => previewStatus(projectId),
+  },
+  destroy: {
+    projectScoped: true,
+    run: async (projectId) => {
+      await destroySandbox(projectId);
+      return { destroyed: true };
+    },
   },
 };
-
-function sandboxEndpoint(): { url: string; secret: string } {
-  const url = (process.env.HF_SANDBOX_URL || '').trim().replace(/\/+$/, '');
-  const secret = (process.env.HF_SANDBOX_SECRET || '').trim();
-  if (!url || !secret) {
-    throw new Error('Sandbox server is not configured (HF_SANDBOX_URL / HF_SANDBOX_SECRET)');
-  }
-  // Spaces served through Gradio only forward /gradio_api/* to the Python app.
-  const prefix = (process.env.HF_SANDBOX_PREFIX || '').trim().replace(/\/+$/, '');
-  return { url: `${url}${prefix}`, secret };
-}
-
-async function callSandbox<T>(route: ActionRoute, body: Payload | undefined): Promise<T> {
-  const { url, secret } = sandboxEndpoint();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), route.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${url}${route.path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        Authorization: `Bearer ${secret}`,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    const text = await response.text();
-    const parsed = text ? (JSON.parse(text) as unknown) : null;
-    if (!response.ok) {
-      const detail =
-        parsed && typeof parsed === 'object' && 'detail' in parsed
-          ? String((parsed as { detail: unknown }).detail)
-          : text.slice(0, 500);
-      throw new Error(detail || `Sandbox responded with ${response.status}`);
-    }
-    return parsed as T;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export async function POST(request: Request) {
   let payload: Payload;
@@ -168,12 +163,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Invalid projectId' }, { status: 400 });
       }
       await requireProjectAccess(projectId);
+      void sweepIdle().catch(() => undefined);
     } else {
       await requireUser();
     }
 
-    const body = route.body?.(payload, projectId);
-    const data = await callSandbox<unknown>(route, body);
+    const data = await route.run(projectId, payload);
     return NextResponse.json({ success: true, data });
   } catch (error) {
     if (isHttpError(error)) {

@@ -4,10 +4,10 @@ import { useEffect, useRef } from 'react';
 import type { Terminal as XTerm } from '@xterm/xterm';
 import type { FitAddon as XFitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { webcontainerManager } from '@/lib/webcontainer/manager';
+import { workspaceManager } from '@/lib/workspace/manager';
 
 interface WorkspaceTerminalProps {
-  /** Shell is only useful once the container exists. */
+  /** The shell is only useful once the sandbox exists. */
   active: boolean;
   className?: string;
 }
@@ -82,18 +82,14 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
         });
       };
 
-      // The server shell prints its own banner in attachShell.
-      if (webcontainerManager.runtimeMode !== 'server') {
-        term.write('\x1b[38;5;245mEXELYN AI terminal — running inside your browser\x1b[0m\r\n');
-        if (!webcontainerManager.hasInstance()) {
-          term.write('\x1b[38;5;245mStarting the workspace — the first boot takes a few seconds…\x1b[0m\r\n');
-        }
+      if (!workspaceManager.hasInstance()) {
+        term.write('\x1b[38;5;245mStarting the Vercel Sandbox — the first boot takes a few seconds…\x1b[0m\r\n');
       }
 
-      term.onData((data) => webcontainerManager.writeToShell(data));
+      term.onData((data) => workspaceManager.writeToShell(data));
 
       try {
-        await webcontainerManager.attachShell(term.cols, term.rows, (data) => {
+        await workspaceManager.attachShell(term.cols, term.rows, (data) => {
           if (!disposed) write?.(data);
         });
         attachedRef.current = true;
@@ -107,7 +103,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
         if (disposed) return;
         try {
           fit.fit();
-          webcontainerManager.resizeShell(term.cols, term.rows);
+          workspaceManager.resizeShell(term.cols, term.rows);
         } catch {
           // Container hidden (0x0); the next resize recovers.
         }
@@ -118,7 +114,7 @@ export function WorkspaceTerminal({ active, className }: WorkspaceTerminalProps)
     return () => {
       disposed = true;
       observer?.disconnect();
-      webcontainerManager.detachShell(write ?? undefined);
+      workspaceManager.detachShell(write ?? undefined);
       termRef.current?.dispose();
       termRef.current = null;
       attachedRef.current = false;

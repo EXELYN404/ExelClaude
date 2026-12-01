@@ -15,24 +15,13 @@ const nextConfig = {
     optimizeCss: false,
     scrollRestoration: true,
   },
-  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client', 'esbuild'],
+  serverExternalPackages: ['octokit', '@octokit/rest', '@prisma/client', 'esbuild', '@vercel/sandbox'],
   /**
-   * WebContainers need SharedArrayBuffer, which browsers only expose to
-   * cross-origin isolated documents. Scoped to the workspace routes so the
-   * marketing site, login and API keep their normal (non-isolated) behaviour.
+   * No COOP/COEP: the preview iframe is served by the sandbox through our own
+   * proxy route, so cross-origin isolation is no longer needed and the strict
+   * embedder policy (which blocked third-party frames and service workers) is
+   * gone with it.
    */
-  async headers() {
-    const crossOriginIsolation = [
-      { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
-      { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
-    ];
-
-    return [
-      { source: '/app', headers: crossOriginIsolation },
-      { source: '/:projectId/chat', headers: crossOriginIsolation },
-      { source: '/:projectId/chat/:path*', headers: crossOriginIsolation },
-    ];
-  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },

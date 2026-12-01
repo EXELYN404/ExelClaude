@@ -2,7 +2,7 @@
  * POST /api/github/import
  *
  * Downloads a repository branch into a project workspace so the agent and the
- * browser WebContainer edit the user's real code.
+ * sandbox edit the user's real code.
  */
 
 import { NextResponse } from 'next/server';

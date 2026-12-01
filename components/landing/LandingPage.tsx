@@ -53,7 +53,7 @@ const steps = [
   {
     number: '02',
     title: 'Agent builds in the cloud',
-    description: 'EXELYN reads, writes, and deletes files in your project — then boots them in a browser-native WebContainer.',
+    description: 'EXELYN reads, writes, and deletes files in your project — then runs it in an isolated Vercel Sandbox microVM.',
   },
   {
     number: '03',
@@ -352,7 +352,7 @@ export default function LandingPage() {
             <div className="mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
               <span>Claude</span><span>Codex</span><span>Cursor</span><span>Qwen</span><span>GLM</span>
               <span className="hidden h-3 w-px bg-white/10 sm:block" />
-              <span>GitHub</span><span>Supabase</span><span>Vercel</span><span>WebContainers</span>
+              <span>GitHub</span><span>Supabase</span><span>Vercel</span><span>Sandbox</span>
             </div>
           </div>
         </section>
@@ -373,7 +373,7 @@ export default function LandingPage() {
               <FeatureCard icon={Terminal} title="Agentic code generation" description="A tool-calling agent reads files, writes complete implementations, deletes stale code, and runs commands inside the workspace." className="lg:col-span-4" delay={0}>
                 <TerminalVisual />
               </FeatureCard>
-              <FeatureCard icon={Cloud} title="Live cloud preview" description="WebContainers boot your app inside the browser tab and attach the dev server to the preview panel. Start, stop, and inspect it from the workspace." className="lg:col-span-2" delay={80}>
+              <FeatureCard icon={Cloud} title="Live cloud preview" description="Each project runs in its own Vercel Sandbox microVM. The agent executes commands there and the dev server is proxied straight into the preview panel." className="lg:col-span-2" delay={80}>
                 <BrowserVisual />
               </FeatureCard>
               <FeatureCard icon={Github} title="GitHub-native delivery" description="Link an existing repo or create a new one. EXELYN commits and pushes with your own OAuth token." className="lg:col-span-2" delay={0}>
@@ -532,7 +532,7 @@ export default function LandingPage() {
             <div>
               <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">Stack</p>
               <div className="mt-3 flex flex-col gap-2 text-[11px] text-zinc-400">
-                <span>Supabase</span><span>Vercel</span><span>GitHub</span><span>WebContainers</span>
+                <span>Supabase</span><span>Vercel</span><span>GitHub</span><span>Vercel Sandbox</span>
               </div>
             </div>
           </div>

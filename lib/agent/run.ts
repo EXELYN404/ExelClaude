@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { randomUUID } from 'crypto';
-import { generateText, hasToolCall, stepCountIs, streamText } from 'ai';
+import { generateText, stepCountIs, streamText } from 'ai';
 import type { Workspace } from '@/lib/workspace';
 import { buildLanguageModel } from '@/lib/llm/model';
 import { resolveUserLlmConfig } from '@/lib/services/settings';
@@ -36,7 +36,9 @@ import { buildGithubContext } from './github-context';
 import { RunCancelledError, isRunCancelled, startCancelPoll } from './cancellation';
 import { activeRunRegistry } from '@/lib/services/cli/run-registry';
 import { requestApproval } from '@/lib/services/approvals';
-import { requestCommandRun } from '@/lib/services/commands';
+import { runCommand as runSandboxCommand } from '@/lib/sandbox/vercel';
+import { withSandboxMirror } from '@/lib/workspace/sandbox-mirror';
+import { TurnVerification, VERIFICATION_GATE_MARKER, isVerificationCommand } from './verification';
 import {
   EXELYN_FREE_MODEL_ID,
   EXELYN_FREE_MODEL_NAME,
@@ -45,6 +47,7 @@ import {
 } from '@/lib/llm/exelyn-free';
 import { AUTO_FREE_MODEL_ID } from '@/lib/llm/openrouter';
 import { parseExelynFreeUpstream } from '@/lib/constants/exelyn';
+import { COMMAND_TIMEOUT_MS } from '@/lib/chat/commands';
 import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
@@ -76,7 +79,7 @@ const AGENT_FIRST_TOKEN_TIMEOUT_MS = Number(process.env.AGENT_FIRST_TOKEN_MS ?? 
 /** A provider that stops mid-stream is treated as dead, not as a slow answer. */
 const STREAM_IDLE_TIMEOUT_MS = Number(process.env.STREAM_IDLE_TIMEOUT_MS ?? 25_000);
 /** Agent turns are bounded: a plan-then-act loop, not an open-ended crawl. */
-const AGENT_MAX_STEPS = Number(process.env.AGENT_MAX_STEPS ?? 15);
+const AGENT_MAX_STEPS = Number(process.env.AGENT_MAX_STEPS ?? 20);
 
 const THINK_TAG = /<think(?:ing)?>([\s\S]*?)(?:<\/think(?:ing)?>|$)/gi;
 
@@ -325,6 +328,39 @@ function publishStatus(
 }
 
 /**
+ * Publishes a verification result as its own card: pass/fail, the command, and
+ * the first error lines, so the user can see what the agent had to fix.
+ */
+async function publishVerification(
+  projectId: string,
+  requestId: string,
+  command: string,
+  exitCode: number,
+  output: string,
+): Promise<void> {
+  try {
+    const message = await createMessage({
+      projectId,
+      role: 'assistant',
+      messageType: 'tool_use',
+      content: exitCode === 0 ? `Verifikasi lolos: ${command}` : `Verifikasi gagal: ${command}`,
+      metadata: {
+        toolName: 'verify',
+        kind: 'verification',
+        state: exitCode === 0 ? 'passed' : 'failed',
+        command,
+        exitCode,
+        output: output.slice(0, 4_000),
+      },
+      requestId,
+    });
+    streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
+  } catch (error) {
+    console.warn('[Agent] Could not publish verification card:', error);
+  }
+}
+
+/**
  * Bookkeeping must never keep a turn open: a slow GitHub sync or a stalled
  * database round trip used to leave the activity chip spinning after the
  * answer had already been rendered.
@@ -563,6 +599,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // One memo per turn: a rotated attempt must not re-read what the previous
     // one already read.
     const turnToolMemo: ToolMemo = new Map();
+    const verification = new TurnVerification();
+    const agentWorkspace = withSandboxMirror(workspace, projectId);
     // Files the agent handed to the user during this turn.
     const deliveredFiles: Array<{ name: string; path: string; note: string | null }> = [];
     let failureReason: string | null = null;
@@ -581,7 +619,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       // attempt; replaying the request elsewhere could duplicate the effect.
       let mutatingToolCount = 0;
       let stepError: unknown = null;
-      const tools = isChatMode ? undefined : createAgentTools(workspace, {
+      // Only a `finish` that survived the verification gate ends the loop; a
+      // refused one hands the failing output back to the model instead.
+      let finishAccepted = false;
+      const tools = isChatMode ? undefined : createAgentTools(agentWorkspace, {
+        verification,
+        onFinishAccepted: () => {
+          finishAccepted = true;
+        },
         onToolStart: async (name, input) => {
           if (name !== 'finish') {
             productiveToolCount += 1;
@@ -605,7 +650,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           streamManager.publish(projectId, { type: 'message', data: serializeMessage(message) });
         },
         onToolFinish: async (name, output, isError) => {
-          if (name === 'finish' && !isError) {
+          if (name === 'finish' && !isError && !output.startsWith(VERIFICATION_GATE_MARKER)) {
             finishSummary = output.trim() || null;
           }
           if (isError) {
@@ -685,8 +730,21 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         },
         runCommand: async (command) => {
           publishStatus(projectId, requestId, 'running', `$ ${command}`);
-          const result = await requestCommandRun({ projectId, requestId, command });
-          return { output: result.output, exitCode: result.exitCode, status: result.status };
+          let output: string;
+          let exitCode: number;
+          try {
+            const result = await runSandboxCommand(projectId, command, undefined, COMMAND_TIMEOUT_MS);
+            output = result.output;
+            exitCode = result.exitCode;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'The sandbox command failed';
+            output = message;
+            exitCode = 1;
+          }
+          if (isVerificationCommand(command)) {
+            await publishVerification(projectId, requestId, command, exitCode, output);
+          }
+          return { output, exitCode, status: 'done' };
         },
         requestApproval: async ({ tool, summary }) => {
           publishStatus(projectId, requestId, 'running', summary);
@@ -720,7 +778,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             ? { temperature: 0.6, stopWhen: stepCountIs(1) }
             : {
                 tools,
-                stopWhen: [stepCountIs(AGENT_MAX_STEPS), hasToolCall('finish')],
+                stopWhen: [stepCountIs(AGENT_MAX_STEPS), () => finishAccepted],
                 temperature: 0.2,
               }),
           abortSignal: attemptAbort.signal,
