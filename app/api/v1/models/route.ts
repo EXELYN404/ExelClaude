@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth/guards';
-import { EXELYN_1P_MODEL_ID, EXELYN_FREE_MODEL_ID } from '@/lib/constants/exelyn';
+import { EXELYN_FREE_MODEL_ID } from '@/lib/constants/exelyn';
 
 /** OpenAI-compatible model list: one virtual model, nothing else. */
 export async function GET() {
@@ -11,12 +11,6 @@ export async function GET() {
       data: [
         {
           id: EXELYN_FREE_MODEL_ID,
-          object: 'model',
-          created: 0,
-          owned_by: 'exelyn',
-        },
-        {
-          id: EXELYN_1P_MODEL_ID,
           object: 'model',
           created: 0,
           owned_by: 'exelyn',
