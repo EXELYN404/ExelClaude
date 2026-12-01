@@ -44,10 +44,12 @@ interface SkillIndex {
   nameTokens: Set<string>;
 }
 
+// Names are hyphenated ("supabase-postgres-best-practices"), so they are split
+// on dashes as well; the description keeps whole tokens such as next.js.
 const INDEX: SkillIndex[] = BUNDLED_SKILLS.map((skill) => ({
   skill,
-  tokens: new Set([...tokenize(skill.name), ...tokenize(skill.description)]),
-  nameTokens: new Set(tokenize(`${skill.name} ${skill.slug}`)),
+  tokens: new Set([...tokenize(`${skill.name} ${skill.slug}`.replaceAll('-', ' ')), ...tokenize(skill.description)]),
+  nameTokens: new Set(tokenize(`${skill.name} ${skill.slug}`.replaceAll('-', ' '))),
 }));
 
 // Inverse document frequency, so "postgres" outranks "modern" for the same hit.
@@ -56,10 +58,15 @@ for (const entry of INDEX) {
   for (const token of entry.tokens) DOC_FREQUENCY.set(token, (DOC_FREQUENCY.get(token) ?? 0) + 1);
 }
 
+// A token found in a single skill would otherwise dominate every score: a
+// generic word like "query" appearing once in one description must not outrank
+// a skill that actually names the technology.
+const MAX_TOKEN_WEIGHT = 3;
+
 function tokenWeight(token: string): number {
   const frequency = DOC_FREQUENCY.get(token) ?? 0;
   if (frequency === 0) return 0;
-  return Math.log(1 + INDEX.length / frequency);
+  return Math.min(MAX_TOKEN_WEIGHT, Math.log(1 + INDEX.length / frequency));
 }
 
 export interface SelectSkillsOptions {
@@ -75,7 +82,7 @@ export interface SelectSkillsOptions {
  * the message actually overlaps a skill's vocabulary, so a plain "fix this
  * paragraph" turn stays skill-free.
  */
-export function selectSkills({ message, limit = 2, minScore = 3.2 }: SelectSkillsOptions): SkillMatch[] {
+export function selectSkills({ message, limit = 2, minScore = 4 }: SelectSkillsOptions): SkillMatch[] {
   const messageTokens = Array.from(new Set(tokenize(message)));
   if (messageTokens.length === 0) return [];
 
