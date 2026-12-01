@@ -63,6 +63,10 @@ publish a `kind: 'skills'` message that renders as the i18n skill chip (`chat.sk
 
 ## Known constraints
 
+- The Vercel project runs **Node 24.x** on purpose: `@vercel/sandbox` is externalised and its `@vercel/drives` dependency is CJS that requires the ESM-only `@workflow/serde`. On Node 22 that throws `ERR_REQUIRE_ESM`; `lib/sandbox/vercel.ts` also imports the SDK lazily so a broken runtime can never take the chat route down with it. Do not drop back to 22.x without bundling the package.
+- The team is on the **Hobby** plan, so every invocation is capped at 60s regardless of `maxDuration = 300`. A long agent turn is killed mid-flight; `STALE_REQUEST_MS` (90s in production) is what unblocks the chat afterwards.
+- `vercel --prod` uploads the working tree, so `.vercelignore` keeps `.next*` webpack packs (>100 MB) out, and `.env` out too — it is a symlink to the gitignored `.env.local` and arrives dangling, failing the build with `ENOENT ... stat '/vercel/path0/.env'`.
+
 - The embedded preview iframe cannot be verified in headless Chromium: third-party Service Worker registration is denied there ("The user denied permission to use Service Worker") and the preview shows StackBlitz's `no-server` page. Container boot, dev server (`STATUS 200` from inside the shell) and the terminal do verify; the iframe needs a real Chrome.
 - The pooler for this project lives on `aws-1-ap-southeast-1.pooler.supabase.com`; `aws-0` answers TCP but closes the connection (`P1001`). Transaction pooling takes `search_path` from the URL, so `DATABASE_URL` needs `&schema=public` or Prisma returns `42P01` for tables that exist.
 - Supabase `DATABASE_URL` uses the pooler with `connection_limit=5`. A value of `1` causes Prisma P2024 pool timeouts under parallel API calls.
