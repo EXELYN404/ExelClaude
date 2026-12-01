@@ -1186,8 +1186,11 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           ? EXELYN_BUSY_MESSAGE
           : lastError instanceof Error
             ? lastError.message
-            : 'All OpenRouter models failed. Please try again.');
-      throw new Error(message);
+            : 'Tidak ada model yang menjawab. Coba lagi.');
+      // Provider names, credit links and upstream wording must never reach the
+      // transcript, whoever the last failing layer was.
+      const leaky = /openrouter|free-models-per-day|utm_source|api key|credits/i.test(message);
+      throw new Error(leaky ? neutralizeFreeModelError(new Error(message)).message : message);
     }
 
     let inputTokens = 0;
