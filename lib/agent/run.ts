@@ -783,6 +783,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // model ID") or one whose free daily cap is spent. The turn does not have
     // to die: the free gateway chain is a second pass, not a last resort.
     let chainFallbackUsed = wantsExelyn;
+    let perMinuteWaits = 0;
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
       if (cancelled) throw new RunCancelledError();
       const candidate = candidates[attemptIndex];
@@ -1115,6 +1116,16 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           recordModelResult(candidate.id, { ok: false, latencyMs: Date.now() - attemptStartedAt });
           if (candidate.layer) recordGatewayFailure(candidate.layer);
           lastError = new Error(NO_ANSWER_MESSAGE);
+          if (attemptTrace.length < 14) {
+            attemptTrace.push({
+              i: attemptIndex,
+              layer: candidate.layerKey ?? 'openrouter',
+              model: candidate.modelId ?? candidate.id,
+              ms: Date.now() - attemptStartedAt,
+              status: 'no-content',
+              error: NO_ANSWER_MESSAGE,
+            });
+          }
           continue;
         }
 
@@ -1190,6 +1201,21 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
           /rate limit|quota|credit|not a valid model|invalid model/i.test(
             error instanceof Error ? error.message : String(error),
           );
+        // Free tiers meter tokens per minute: the key is healthy, the window
+        // is not. Rotating away lands on another dry provider and burns the
+        // turn, so wait out the window and ask the same model again.
+        const rateLimitedPerMinute =
+          failureStatus === 429 && /per minute|tokens per minute|tpm/i.test(error instanceof Error ? error.message : '');
+        if (rateLimitedPerMinute && perMinuteWaits < 2 && !deadlineHit()) {
+          perMinuteWaits += 1;
+          const waitMs = Math.min(Number(process.env.AGENT_TPM_WAIT_MS ?? 0) || 20_000, turnDeadlineMs - (Date.now() - startedAt));
+          if (waitMs > 1_000) {
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+            attemptIndex -= 1;
+            continue;
+          }
+        }
+
         if (!chainFallbackUsed && upstreamUnreachable && hasAnyGateway()) {
           const chain = capPerLayer(
             gatewayCandidates({
