@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTranslation } from '@/contexts/I18nContext';
 
 export default function UserMenu() {
   const { user, loading, signOut } = useAuth();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -19,7 +21,7 @@ export default function UserMenu() {
   }, []);
 
   if (loading) {
-    return <div className="h-9 w-9 animate-pulse rounded-full bg-zinc-800" aria-label="Loading account" />;
+    return <div className="h-9 w-9 animate-pulse rounded-full bg-zinc-800" aria-label={t('common.loadingAccount')} />;
   }
 
   if (!user) {
@@ -28,7 +30,7 @@ export default function UserMenu() {
         href="/login"
         className="rounded-lg bg-zinc-800 px-3 py-2 text-sm font-medium text-white transition hover:bg-zinc-700"
       >
-        Sign in
+        {t('common.signIn')}
       </a>
     );
   }
@@ -79,7 +81,7 @@ export default function UserMenu() {
             }}
             className="w-full px-4 py-2.5 text-left text-sm text-zinc-300 transition hover:bg-white/[0.06]"
           >
-            Sign out
+            {t('common.signOut')}
           </button>
         </div>
       )}

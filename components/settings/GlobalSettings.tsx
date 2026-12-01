@@ -6,6 +6,8 @@ import { MotionDiv } from '@/lib/motion';
 import ServiceConnectionModal from '@/components/modals/ServiceConnectionModal';
 import LlmSettings from './LlmSettings';
 import UsagePanel from '@/components/usage/UsagePanel';
+import { useTranslation } from '@/contexts/I18nContext';
+import LanguageSwitcher from '@/components/i18n/LanguageSwitcher';
 import { FaCog } from 'react-icons/fa';
 import { useGlobalSettings } from '@/contexts/GlobalSettingsContext';
 import { getModelDefinitionsForCli, normalizeModelId } from '@/lib/constants/cliModels';
@@ -109,6 +111,7 @@ interface ServiceToken {
 }
 
 export default function GlobalSettings({ isOpen, onClose, initialTab = 'general' }: GlobalSettingsProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<GlobalSettingsTab>(initialTab);
 
   // The panel stays mounted, so follow the tab requested by the caller on open.
@@ -365,8 +368,8 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
                   <FaCog size={20} />
                 </span>
                 <div>
-                  <h2 className="text-xl font-semibold text-zinc-100 ">Global Settings</h2>
-                  <p className="text-sm text-zinc-400 ">Configure your EXELYN AI preferences</p>
+                  <h2 className="text-xl font-semibold text-zinc-100 ">{t('settings.title')}</h2>
+                  <p className="text-sm text-zinc-400 ">{t('settings.subtitle')}</p>
                 </div>
               </div>
               <button
@@ -384,11 +387,11 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
           <div className="border-b border-zinc-800 ">
             <nav className="flex px-5">
               {[
-                { id: 'general' as const, label: 'General' },
-                { id: 'ai-agents' as const, label: 'AI Agents' },
-                { id: 'services' as const, label: 'Services' },
-                { id: 'usage' as const, label: 'Usage' },
-                { id: 'about' as const, label: 'About' }
+                { id: 'general' as const, label: t('settings.tab.general') },
+                { id: 'ai-agents' as const, label: t('settings.tab.aiAgents') },
+                { id: 'services' as const, label: t('settings.tab.services') },
+                { id: 'usage' as const, label: t('settings.tab.usage') },
+                { id: 'about' as const, label: t('settings.tab.about') }
               ].map(tab => (
                 <button
                   key={tab.id}
@@ -409,6 +412,16 @@ export default function GlobalSettings({ isOpen, onClose, initialTab = 'general'
           <div className="flex-1 p-6 overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent">
             {activeTab === 'general' && (
               <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-medium text-zinc-100 mb-4">{t('settings.language.title')}</h3>
+                  <div className="flex items-center justify-between p-4 bg-zinc-950 rounded-xl border border-zinc-800">
+                    <div>
+                      <p className="font-medium text-zinc-100">{t('common.language')}</p>
+                      <p className="text-sm text-zinc-400">{t('settings.language.description')}</p>
+                    </div>
+                    <LanguageSwitcher variant="segmented" />
+                  </div>
+                </div>
                 <div>
                   <h3 className="text-lg font-medium text-zinc-100 mb-4">Preferences</h3>
                   <div className="space-y-3">

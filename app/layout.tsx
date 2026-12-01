@@ -1,6 +1,7 @@
 import './globals.css'
 import 'highlight.js/styles/github-dark.css'
 import GlobalSettingsProvider from '@/contexts/GlobalSettingsContext'
+import { I18nProvider } from '@/contexts/I18nContext'
 import { AuthProvider } from '@/contexts/AuthContext'
 import Header from '@/components/layout/Header'
 import type { Metadata, Viewport } from 'next'
@@ -40,12 +41,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="dark" suppressHydrationWarning>
       <head />
       <body className="bg-[#050507] text-zinc-100 min-h-screen antialiased">
-        <AuthProvider>
-          <GlobalSettingsProvider>
-            <Header />
-            <main>{children}</main>
-          </GlobalSettingsProvider>
-        </AuthProvider>
+        <I18nProvider>
+          <AuthProvider>
+            <GlobalSettingsProvider>
+              <Header />
+              <main>{children}</main>
+            </GlobalSettingsProvider>
+          </AuthProvider>
+        </I18nProvider>
       </body>
     </html>
   );

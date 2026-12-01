@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ComponentType } from 'react';
+import { useTranslation } from '@/contexts/I18nContext';
+import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
+import type { MessageKey } from '@/lib/i18n/dictionaries';
 import {
   BarChart3,
   BookOpen,
@@ -26,25 +29,27 @@ export type SettingsTab = 'general' | 'knowledge' | 'ai-assistant' | 'environmen
 export interface SidebarNavItem {
   id: string;
   label: string;
+  /** Translation key; falls back to `label` when absent. */
+  labelKey?: MessageKey;
   icon: ComponentType<{ size?: number | string }>;
 }
 
 /** Tabs exposed by the per-project settings panel. */
 export const PROJECT_NAVIGATION: SidebarNavItem[] = [
-  { id: 'ai-assistant', label: 'Models', icon: Bot },
-  { id: 'services', label: 'Keys', icon: KeyRound },
-  { id: 'environment', label: 'Environment', icon: SlidersHorizontal },
-  { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
-  { id: 'general', label: 'Settings', icon: Settings2 },
+  { id: 'ai-assistant', label: 'Models', labelKey: 'nav.models', icon: Bot },
+  { id: 'services', label: 'Keys', labelKey: 'nav.keys', icon: KeyRound },
+  { id: 'environment', label: 'Environment', labelKey: 'nav.environment', icon: SlidersHorizontal },
+  { id: 'knowledge', label: 'Knowledge', labelKey: 'nav.knowledge', icon: BookOpen },
+  { id: 'general', label: 'Settings', labelKey: 'nav.settings', icon: Settings2 },
 ];
 
 /** Tabs exposed by the workspace-wide settings panel. */
 export const WORKSPACE_NAVIGATION: SidebarNavItem[] = [
-  { id: 'ai-agents', label: 'Models', icon: Bot },
-  { id: 'services', label: 'Keys', icon: KeyRound },
-  { id: 'general', label: 'Settings', icon: Settings2 },
-  { id: 'usage', label: 'Usage', icon: BarChart3 },
-  { id: 'about', label: 'About', icon: BookOpen },
+  { id: 'ai-agents', label: 'Models', labelKey: 'nav.models', icon: Bot },
+  { id: 'services', label: 'Keys', labelKey: 'nav.keys', icon: KeyRound },
+  { id: 'general', label: 'Settings', labelKey: 'nav.settings', icon: Settings2 },
+  { id: 'usage', label: 'Usage', labelKey: 'nav.usage', icon: BarChart3 },
+  { id: 'about', label: 'About', labelKey: 'nav.about', icon: BookOpen },
 ];
 
 interface ConversationSummary {
@@ -91,6 +96,7 @@ export default function ChatSidebar({
   onDeleteProject,
 }: ChatSidebarProps) {
   const router = useRouter();
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,8 +157,8 @@ export default function ChatSidebar({
           type="button"
           onClick={() => setCollapsed(false)}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
-          title="Show sidebar"
-          aria-label="Show sidebar"
+          title={t('sidebar.show')}
+          aria-label={t('sidebar.show')}
         >
           <PanelLeftOpen size={15} />
         </button>
@@ -160,8 +166,8 @@ export default function ChatSidebar({
           type="button"
           onClick={openNewChat}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
-          title="New chat"
-          aria-label="New chat"
+          title={t('sidebar.newChat')}
+          aria-label={t('sidebar.newChat')}
         >
           <MessageSquarePlus size={15} />
         </button>
@@ -171,8 +177,8 @@ export default function ChatSidebar({
             type="button"
             onClick={() => onOpenSettings(item.id)}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
-            title={item.label}
-            aria-label={item.label}
+            title={item.labelKey ? t(item.labelKey) : item.label}
+            aria-label={item.labelKey ? t(item.labelKey) : item.label}
           >
             <item.icon size={15} />
           </button>
@@ -184,13 +190,13 @@ export default function ChatSidebar({
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-white/10 bg-[#070709]">
       <div className="flex items-center justify-between px-3 pt-3">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Conversations</span>
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">{t('sidebar.conversations')}</span>
         <button
           type="button"
           onClick={() => setCollapsed(true)}
           className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-white/[0.06] hover:text-zinc-300"
-          title="Hide sidebar"
-          aria-label="Hide sidebar"
+          title={t('sidebar.hide')}
+          aria-label={t('sidebar.hide')}
         >
           <PanelLeftClose size={13} />
         </button>
@@ -202,7 +208,7 @@ export default function ChatSidebar({
         className="mx-3 mt-2 flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
       >
         <MessageSquarePlus size={14} />
-        New chat
+        {t('sidebar.newChat')}
       </button>
 
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -213,7 +219,7 @@ export default function ChatSidebar({
             ))}
           </div>
         ) : conversations.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-zinc-600">No conversations yet</p>
+          <p className="px-2 py-3 text-xs text-zinc-600">{t('sidebar.empty')}</p>
         ) : (
           <ul className="space-y-0.5">
             <AnimatePresence initial={false}>
@@ -247,8 +253,8 @@ export default function ChatSidebar({
                               type="button"
                               onClick={() => onDuplicateProject({ id: conversation.id, name: conversation.name })}
                               className="text-zinc-500 transition-colors hover:text-zinc-200"
-                              title="Duplicate / remix"
-                              aria-label={`Duplicate ${conversation.name}`}
+                              title={t('sidebar.duplicateTitle')}
+                              aria-label={`${t('sidebar.duplicateTitle')} ${conversation.name}`}
                             >
                               <Copy size={12} />
                             </button>
@@ -258,8 +264,8 @@ export default function ChatSidebar({
                               type="button"
                               onClick={() => onRenameProject({ id: conversation.id, name: conversation.name })}
                               className="text-zinc-500 transition-colors hover:text-zinc-200"
-                              title="Rename"
-                              aria-label={`Rename ${conversation.name}`}
+                              title={t('sidebar.renameTitle')}
+                              aria-label={`${t('sidebar.renameTitle')} ${conversation.name}`}
                             >
                               <Pencil size={12} />
                             </button>
@@ -269,8 +275,8 @@ export default function ChatSidebar({
                               type="button"
                               onClick={() => onDeleteProject({ id: conversation.id, name: conversation.name })}
                               className="text-zinc-500 transition-colors hover:text-red-400"
-                              title="Delete"
-                              aria-label={`Delete ${conversation.name}`}
+                              title={t('sidebar.deleteTitle')}
+                              aria-label={`${t('sidebar.deleteTitle')} ${conversation.name}`}
                             >
                               <Trash2 size={12} />
                             </button>
@@ -287,7 +293,10 @@ export default function ChatSidebar({
       </div>
 
       <div className="border-t border-white/10 px-2 py-2">
-        <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">Navigation</p>
+        <div className="flex items-center justify-between px-2 pb-1">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">{t('sidebar.navigation')}</p>
+          <LanguageSwitcher />
+        </div>
         {navigation.map((item) => (
           <button
             key={item.id}
@@ -296,7 +305,7 @@ export default function ChatSidebar({
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-zinc-200"
           >
             <item.icon size={13} />
-            {item.label}
+            {item.labelKey ? t(item.labelKey) : item.label}
           </button>
         ))}
       </div>

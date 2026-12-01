@@ -38,6 +38,8 @@ interface CliPickerOption {
   available: boolean;
 }
 
+import { useTranslation } from '@/contexts/I18nContext';
+
 export interface SelectedPreviewElement {
   tag: string;
   id?: string;
@@ -94,6 +96,7 @@ export default function ChatInput({
   selectedElement = null,
   onClearSelectedElement,
 }: ChatInputProps) {
+  const { t } = useTranslation();
   const [message, setMessage] = useState('');
   const [uploadedImages, setUploadedImages] = useState<UploadedImage[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -510,8 +513,8 @@ export default function ChatInput({
         {/* Drag & Drop Overlay */}
         {isDragOver && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/[0.04] backdrop-blur-sm rounded-2xl z-10 pointer-events-none">
-            <div className="text-zinc-300 text-lg font-medium mb-2">Drop images here</div>
-            <div className="text-zinc-400 text-sm">Drag and drop your image files</div>
+            <div className="text-zinc-300 text-lg font-medium mb-2">{t('landing.dropTitle')}</div>
+            <div className="text-zinc-400 text-sm">{t('landing.dropHint')}</div>
             <div className="mt-4">
               <svg className="w-12 h-12 text-zinc-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
@@ -565,10 +568,10 @@ export default function ChatInput({
               className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-all duration-200 ${
                 mode === 'act' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
-              title="Agent Mode: AI can read/write files and run commands in your project"
+              title={t('chat.mode.agentTitle')}
             >
               <Bot className="h-3 w-3" />
-              <span>Agent</span>
+              <span>{t('chat.mode.agent')}</span>
             </button>
             <button
               type="button"
@@ -577,10 +580,10 @@ export default function ChatInput({
               className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-all duration-200 ${
                 mode === 'chat' ? 'bg-zinc-700 text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-300'
               }`}
-              title="Chat Mode: pure conversation — no tools, no file changes"
+              title={t('chat.mode.chatTitle')}
             >
               <MessageSquare className="h-3 w-3" />
-              <span>Chat</span>
+              <span>{t('chat.mode.chat')}</span>
             </button>
           </div>
 
@@ -593,10 +596,10 @@ export default function ChatInput({
                   ? 'border-zinc-600 bg-zinc-800 text-white'
                   : 'border-transparent bg-zinc-900 text-zinc-400 hover:text-zinc-100'
               }`}
-              title="Extended Thinking: deeper reasoning for complex architecture & debugging"
+              title={t('chat.thinkTitle')}
             >
               <Brain className="h-3 w-3" />
-              <span>Think</span>
+              <span>{t('chat.think')}</span>
             </button>
           )}
 
@@ -606,7 +609,7 @@ export default function ChatInput({
                 <button
                   type="button"
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
-                  title="Lampirkan gambar atau file (PDF, CSV, kode, teks)"
+                  title={t('chat.attach')}
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isUploading || disabled}
                 >
@@ -628,7 +631,7 @@ export default function ChatInput({
               ) : (
                 <div
                   className="flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full text-zinc-600 opacity-50"
-                  title="This profile supports text only"
+                  title={t('chat.textOnly')}
                 >
                   <ImageIcon className="h-3.5 w-3.5" />
                 </div>
@@ -658,8 +661,8 @@ export default function ChatInput({
               onClick={enhancePrompt}
               disabled={disabled || isEnhancing || isRunning || !message.trim()}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-all duration-150 ease-out hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
-              title="Perjelas Prompt (Enhance)"
-              aria-label="Perjelas Prompt (Enhance)"
+              title={t('chat.enhance')}
+              aria-label={t('chat.enhance')}
             >
               <Sparkles className={`h-3.5 w-3.5 ${isEnhancing ? 'animate-pulse' : ''}`} />
             </button>
@@ -671,11 +674,11 @@ export default function ChatInput({
                 onClick={onStop}
                 disabled={isCancelling}
                 className="flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-zinc-700 px-2 text-white transition-all duration-150 ease-out hover:bg-red-600 disabled:cursor-wait disabled:opacity-70"
-                title={isCancelling ? 'Membatalkan…' : 'Stop generation'}
-                aria-label={isCancelling ? 'Membatalkan' : 'Stop generation'}
+                title={isCancelling ? t('chat.stopping') : t('common.stop')}
+                aria-label={isCancelling ? t('chat.stopping') : t('common.stop')}
               >
                 {isCancelling ? (
-                  <span className="text-[10px] font-medium">Membatalkan…</span>
+                  <span className="text-[10px] font-medium">{t('chat.stopping')}</span>
                 ) : (
                   <Square className="h-3 w-3 fill-current" />
                 )}

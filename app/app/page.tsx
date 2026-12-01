@@ -17,6 +17,9 @@ import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { ModelSelector } from '@/components/ui/ModelSelector';
+import DynamicGreeting from '@/components/chat/DynamicGreeting';
+import { useTranslation } from '@/contexts/I18nContext';
+import type { MessageKey } from '@/lib/i18n/dictionaries';
 
 // Ensure fetch is available
 const fetchAPI = globalThis.fetch || fetch;
@@ -150,6 +153,8 @@ export default function HomePage() {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const router = useRouter();
+  const { t } = useTranslation();
+  const [greetingSeed, setGreetingSeed] = useState(0);
   const prefetchTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -236,16 +241,16 @@ export default function HomePage() {
       const response = await fetchAPI(`${API_BASE}/api/projects/${deleteModal.project.id}`, { method: 'DELETE' });
       
       if (response.ok) {
-        showToast('Project deleted successfully', 'success');
+        showToast(t('toast.projectDeleted'), 'success');
         await load();
         closeDeleteModal();
       } else {
         const errorData = await response.json().catch(() => ({ detail: 'Failed to delete project' }));
-        showToast(errorData.detail || 'Failed to delete project', 'error');
+        showToast(errorData.detail || t('toast.projectDeleteFailed'), 'error');
       }
     } catch (error) {
       console.warn('Failed to delete project:', error);
-      showToast('Failed to delete project. Please try again.', 'error');
+      showToast(t('toast.tryAgain', { message: t('toast.projectDeleteFailed') }), 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -260,15 +265,15 @@ export default function HomePage() {
       });
 
       if (response.ok) {
-        showToast(`Duplicated "${project.name}"`, 'success');
+        showToast(t('toast.projectDuplicated', { name: project.name }), 'success');
         await load();
       } else {
         const errorData = await response.json().catch(() => ({ error: 'Failed to duplicate project' }));
-        showToast(errorData.error || 'Failed to duplicate project', 'error');
+        showToast(errorData.error || t('toast.projectDuplicateFailed'), 'error');
       }
     } catch (error) {
       console.warn('Failed to duplicate project:', error);
-      showToast('Failed to duplicate project. Please try again.', 'error');
+      showToast(t('toast.tryAgain', { message: t('toast.projectDuplicateFailed') }), 'error');
     }
   }
 
@@ -281,15 +286,15 @@ export default function HomePage() {
       });
       
       if (response.ok) {
-        showToast('Project updated successfully', 'success');
+        showToast(t('toast.projectUpdated'), 'success');
         await load();
       } else {
         const errorData = await response.json().catch(() => ({ detail: 'Failed to update project' }));
-        showToast(errorData.detail || 'Failed to update project', 'error');
+        showToast(errorData.detail || t('toast.projectUpdateFailed'), 'error');
       }
     } catch (error) {
       console.warn('Failed to update project:', error);
-      showToast('Failed to update project. Please try again.', 'error');
+      showToast(t('toast.tryAgain', { message: t('toast.projectUpdateFailed') }), 'error');
     }
   }
 
@@ -314,7 +319,7 @@ export default function HomePage() {
       }
     } catch (error) {
       console.error('Image processing failed:', error);
-      showToast('Failed to process image. Please try again.', 'error');
+      showToast(t('toast.imageFailed'), 'error');
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) {
@@ -400,7 +405,7 @@ export default function HomePage() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
         console.error('Failed to create project:', errorData);
-        showToast('Failed to create project', 'error');
+        showToast(t('toast.projectCreateFailed'), 'error');
         setIsCreatingProject(false);
         return;
       }
@@ -451,7 +456,7 @@ export default function HomePage() {
           }
         } catch (uploadError) {
           console.error('Image upload failed:', uploadError);
-          showToast('Images could not be uploaded, but project was created', 'error');
+          showToast(t('toast.imagesNotUploaded'), 'error');
         }
       }
       
@@ -480,7 +485,7 @@ export default function HomePage() {
       
     } catch (error) {
       console.error('Failed to create project:', error);
-      showToast('Failed to create project', 'error');
+      showToast(t('toast.projectCreateFailed'), 'error');
     } finally {
       setIsCreatingProject(false);
     }
@@ -562,6 +567,7 @@ export default function HomePage() {
           onNewChat={() => {
             setPrompt('');
             setUploadedImages([]);
+            setGreetingSeed((seed) => seed + 1);
             composerRef.current?.focus();
           }}
           onOpenProject={(projectId) => {
@@ -571,7 +577,7 @@ export default function HomePage() {
             router.push(`/${projectId}/chat${params.toString() ? '?' + params.toString() : ''}`);
           }}
           onRenameProject={(project) => {
-            const nextName = window.prompt('Rename project', project.name);
+            const nextName = window.prompt(t('sidebar.renamePrompt'), project.name);
             if (nextName && nextName.trim() && nextName.trim() !== project.name) {
               void updateProject(project.id, nextName.trim());
             }
@@ -598,9 +604,7 @@ export default function HomePage() {
                   className="h-12 w-auto md:h-14"
                 />
               </div>
-              <p className="text-lg font-light tracking-tight text-zinc-400 sm:text-xl">
-                Connect AI Agent • Build what you want • Deploy instantly
-              </p>
+              <DynamicGreeting seed={greetingSeed} />
             </div>
 
             {/* Image thumbnails */}
@@ -615,7 +619,7 @@ export default function HomePage() {
                       className="w-20 h-20 object-cover rounded-lg border border-white/10 "
                     />
                     <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs px-1 py-0.5 rounded-b-lg">
-                      Image #{index + 1}
+                      {t('landing.imageLabel', { index: index + 1 })}
                     </div>
                     <button
                       type="button"
@@ -647,7 +651,7 @@ export default function HomePage() {
                   ref={composerRef}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Ask EXELYN AI to create a blog about..."
+                  placeholder={t('landing.placeholder')}
                   disabled={isCreatingProject}
                   className="flex w-full rounded-md px-2 py-2 placeholder:text-zinc-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 resize-none text-[16px] leading-snug md:text-base focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent focus:bg-transparent flex-1 text-zinc-100 overflow-y-auto"
                   style={{ height: '120px' }}
@@ -671,10 +675,10 @@ export default function HomePage() {
                   <div className="text-center">
                     <div className="mb-3 text-3xl">📸</div>
                     <div className="mb-2 text-lg font-semibold text-white">
-                      Drop images here
+                      {t('landing.dropTitle')}
                     </div>
                     <div className="text-sm text-zinc-400">
-                      Supports: JPG, PNG, GIF, WEBP
+                      {t('landing.dropHint')}
                     </div>
                   </div>
                 </div>
@@ -685,7 +689,7 @@ export default function HomePage() {
                 <div className="flex items-center gap-2">
                   <label 
                     className="flex items-center justify-center w-8 h-8 text-zinc-500 hover:bg-white/[0.06] hover:text-white rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="Upload images"
+                    title={t('landing.uploadTitle')}
                   >
                     <ImageIcon className="h-4 w-4" />
                     <input
@@ -733,33 +737,33 @@ export default function HomePage() {
             <div className="flex flex-wrap gap-2 justify-center mt-8">
               {[
                 { 
-                  text: 'Landing Page',
+                  labelKey: 'landing.starter.landingPage',
                   prompt: 'Design a modern, elegant, and visually stunning landing page for EXELYN AI with a clean, minimalistic aesthetic and a strong focus on user experience and conversion. Use a harmonious color palette, smooth gradients, soft shadows, and subtle animations to create a premium feel. Include a bold hero section with a clear headline and CTA, feature highlights with simple icons, social proof like testimonials or logos, and a final call-to-action at the bottom. Use large, impactful typography, balanced white space, and a responsive grid-based layout for a polished, pixel-perfect design optimized for both desktop and mobile.'
                 },
                 { 
-                  text: 'Gaming Platform',
+                  labelKey: 'landing.starter.gamingPlatform',
                   prompt: 'Design a modern, clean, and visually engaging game platform UI for Lunaris Play, focusing on simplicity, usability, and an immersive user experience. Use a minimalistic yet dynamic aesthetic with smooth gradients, soft shadows, and subtle animations to create a premium, gamer-friendly vibe. Include a hero section highlighting trending and featured games, a game catalog grid with attractive thumbnails, quick-access filter and search options, and a user dashboard for profile, achievements, and recent activity. Typography should be bold yet clean, the layout responsive and intuitive, and the overall design polished, pixel-perfect, and optimized for both desktop and mobile.'
                 },
                 { 
-                  text: 'Onboarding Portal',
+                  labelKey: 'landing.starter.onboardingPortal',
                   prompt: 'Design a modern, intuitive, and visually appealing onboarding portal for new users, focusing on simplicity, clarity, and a smooth step-by-step experience. Use a clean layout with soft gradients, subtle shadows, and minimalistic icons to guide users through the process. Include a welcome hero section, an interactive progress tracker, and easy-to-follow forms. Typography should be bold yet friendly, and the overall design must feel welcoming, polished, and optimized for both desktop and mobile.'
                 },
                 { 
-                  text: 'Networking App',
+                  labelKey: 'landing.starter.networkingApp',
                   prompt: 'Design a sleek, modern, and user-friendly networking app interface for professionals to connect, chat, and collaborate. Use a vibrant yet minimal aesthetic with smooth animations, clean typography, and an elegant color palette to create an engaging social experience. Include a profile showcase, smart connection recommendations, real-time messaging, and a personalized activity feed. The layout should be intuitive, responsive, and optimized for seamless interaction across devices.'
                 },
                 { 
-                  text: 'Room Visualizer',
+                  labelKey: 'landing.starter.roomVisualizer',
                   prompt: 'Design a modern, immersive, and highly interactive room visualizer platform where users can preview furniture and decor in a 3D virtual environment. Use a clean, minimal design with elegant gradients, realistic visuals, and smooth transitions for a premium feel. Include a drag-and-drop furniture catalog, real-time 3D previews, color and style customization tools, and an intuitive save-and-share feature. Ensure the interface feels intuitive, responsive, and optimized for desktop and mobile experiences.'
                 }
               ].map((example) => (
                 <button
-                  key={example.text}
+                  key={example.labelKey}
                   onClick={() => setPrompt(example.prompt)}
                   disabled={isCreatingProject}
                   className="rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-medium text-zinc-300 transition-all duration-200 hover:border-white/20 hover:bg-white/[0.1] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {example.text}
+                  {t(example.labelKey as MessageKey)}
                 </button>
               ))}
             </div>
@@ -790,8 +794,8 @@ export default function HomePage() {
                 </svg>
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-zinc-100 ">Delete Project</h3>
-                <p className="text-sm text-zinc-400 ">This action cannot be undone</p>
+                <h3 className="text-lg font-semibold text-zinc-100 ">{t('modal.deleteProject.title')}</h3>
+                <p className="text-sm text-zinc-400 ">{t('modal.deleteProject.subtitle')}</p>
               </div>
             </div>
             
@@ -806,7 +810,7 @@ export default function HomePage() {
                 disabled={isDeleting}
                 className="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 onClick={deleteProject}
@@ -819,10 +823,10 @@ export default function HomePage() {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
-                    Deleting...
+                    {t('modal.deleteProject.deleting')}
                   </>
                 ) : (
-                  'Delete Project'
+                  t('modal.deleteProject.confirm')
                 )}
               </button>
             </div>

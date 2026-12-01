@@ -5,6 +5,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTranslation } from '@/contexts/I18nContext';
+import LanguageSwitcher from '@/components/i18n/LanguageSwitcher';
 import { describeAuthError } from '@/lib/auth/errors';
 import Threads from '@/components/ui/Threads';
 
@@ -32,6 +34,7 @@ function GitHubIcon() {
 
 export default function AuthView({ mode }: { mode: AuthMode }) {
   const { signInWithGitHub, signInWithGoogle, signInWithPassword } = useAuth();
+  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -73,7 +76,7 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
       return;
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+      setError(t('auth.error.passwordLength'));
       return;
     }
 
@@ -94,18 +97,19 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
       await signInWithPassword(email.trim(), password);
       finish();
     } catch (authError) {
-      setError(authError instanceof Error ? authError.message : 'Authentication failed. Please try again.');
+      setError(authError instanceof Error ? authError.message : t('auth.error.generic'));
       setBusy(null);
     }
   };
 
-  const title = isRegister ? 'Create your workspace.' : 'Welcome back.';
-  const subtitle = isRegister
-    ? 'One account. Every project, preview, and repository in one place.'
-    : 'Sign in to continue building, previewing, and shipping with EXELYN.';
+  const title = isRegister ? t('auth.title.register') : t('auth.title.login');
+  const subtitle = isRegister ? t('auth.subtitle.register') : t('auth.subtitle.login');
 
   return (
     <div className="relative flex min-h-screen overflow-hidden bg-[#050507] px-4 py-4 text-zinc-100 sm:py-5">
+      <div className="absolute right-4 top-4 z-20">
+        <LanguageSwitcher />
+      </div>
       <div className="pointer-events-none fixed inset-0" aria-hidden="true">
         <Threads
           color={[1, 1, 1]}
@@ -161,7 +165,7 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
                         : 'text-zinc-500 hover:text-zinc-200'
                     }`}
                   >
-                    Sign in
+                    {t('auth.tab.signIn')}
                   </Link>
                   <Link
                     href="/register"
@@ -171,12 +175,12 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
                         : 'text-zinc-500 hover:text-zinc-200'
                     }`}
                   >
-                    Create account
+                    {t('auth.tab.register')}
                   </Link>
                 </div>
 
                 <div className="mt-4">
-                  <div className="text-[9.5px] font-medium uppercase tracking-[0.18em] text-zinc-500">EXELYN account</div>
+                  <div className="text-[9.5px] font-medium uppercase tracking-[0.18em] text-zinc-500">{t('auth.label.account')}</div>
                   <h1 className="mt-2 text-[22px] font-semibold leading-tight tracking-[-0.04em] text-white">{title}</h1>
                   <p className="mt-1.5 text-[12px] leading-5 text-zinc-500">{subtitle}</p>
                 </div>
@@ -190,33 +194,33 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
                 <form onSubmit={handleSubmit} className="mt-4 space-y-2.5">
                   {isRegister ? (
                     <label className="block">
-                      <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">Name</span>
+                      <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">{t('auth.label.name')}</span>
                       <input
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         autoComplete="name"
                         maxLength={80}
-                        placeholder="Your name"
+                        placeholder={t('auth.placeholder.name')}
                         className="w-full rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2 text-[13px] text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-white/25 focus:bg-white/[0.05] focus:ring-4 focus:ring-white/[0.04]"
                       />
                     </label>
                   ) : null}
 
                   <label className="block">
-                    <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">Email</span>
+                    <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">{t('auth.label.email')}</span>
                     <input
                       type="email"
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
                       autoComplete="email"
                       required
-                      placeholder="you@company.com"
+                      placeholder={t('auth.placeholder.email')}
                       className="w-full rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2 text-[13px] text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-white/25 focus:bg-white/[0.05] focus:ring-4 focus:ring-white/[0.04]"
                     />
                   </label>
 
                   <label className="block">
-                    <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">Password</span>
+                    <span className="mb-1 block text-[10.5px] font-medium text-zinc-400">{t('auth.label.password')}</span>
                     <span className="relative block">
                       <input
                         type={showPassword ? 'text' : 'password'}
@@ -225,14 +229,14 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
                         autoComplete={isRegister ? 'new-password' : 'current-password'}
                         required
                         minLength={8}
-                        placeholder={isRegister ? 'At least 8 characters' : 'Your password'}
+                        placeholder={isRegister ? t('auth.placeholder.passwordRegister') : t('auth.placeholder.passwordLogin')}
                         className="w-full rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2 pr-10 text-[13px] text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-white/25 focus:bg-white/[0.05] focus:ring-4 focus:ring-white/[0.04]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((value) => !value)}
                         className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.05] hover:text-zinc-200"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                       >
                         {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
@@ -245,14 +249,14 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
                     className="sheen flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-100 px-4 py-2 text-[13px] font-semibold text-zinc-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_10px_30px_-14px_rgba(255,255,255,0.6)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {busy === 'password' ? <Loader2 size={15} className="animate-spin" /> : null}
-                    {isRegister ? 'Create account' : 'Sign in'}
+                    {isRegister ? t('auth.submit.register') : t('auth.submit.login')}
                     {busy !== 'password' ? <ArrowRight size={14} /> : null}
                   </button>
                 </form>
 
                 <div className="my-3.5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-white/[0.08]" />
-                  <span className="text-[9px] uppercase tracking-[0.14em] text-zinc-500">or continue with</span>
+                  <span className="text-[9px] uppercase tracking-[0.14em] text-zinc-500">{t('auth.orContinueWith')}</span>
                   <span className="h-px flex-1 bg-white/[0.08]" />
                 </div>
 
@@ -279,20 +283,20 @@ export default function AuthView({ mode }: { mode: AuthMode }) {
 
                 <div className="mt-3.5 flex items-start gap-2 rounded-lg border border-white/[0.07] bg-black/20 px-3 py-2 text-[9.5px] leading-4 text-zinc-400">
                   <ShieldCheck size={13} className="mt-0.5 shrink-0 text-zinc-400" />
-                  <span>Your GitHub token is encrypted server-side. Projects, chats, and credentials are scoped to your account with Supabase RLS.</span>
+                  <span>{t('auth.security')}</span>
                 </div>
 
                 <p className="mt-3.5 text-center text-[10.5px] text-zinc-500">
-                  {isRegister ? 'Already have an account?' : 'New to EXELYN?'}{' '}
+                  {isRegister ? t('auth.haveAccount') : t('auth.newHere')}{' '}
                   <Link href={isRegister ? '/login' : '/register'} className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline">
-                    {isRegister ? 'Sign in' : 'Create one'}
+                    {isRegister ? t('auth.link.signIn') : t('auth.link.create')}
                   </Link>
                 </p>
               </div>
             </div>
 
             <p className="mt-3 text-center text-[9.5px] text-zinc-500">
-              By continuing, you agree to the repository license terms.
+              {t('auth.terms')}
             </p>
           </div>
         </div>

@@ -19,6 +19,8 @@ import ApprovalPrompt from '@/components/chat/ApprovalPrompt';
 import CommandRunner from '@/components/chat/CommandRunner';
 import { webcontainerManager, WorkspaceVerificationError } from '@/lib/webcontainer/manager';
 import { useOpenRouterModels } from '@/hooks/useOpenRouterModels';
+import { useTranslation } from '@/contexts/I18nContext';
+import type { MessageKey } from '@/lib/i18n/dictionaries';
 import { AUTO_FREE_MODEL_ID } from '@/lib/constants/openrouter';
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from '@/lib/constants/exelyn';
 import { ChatErrorBoundary } from '@/components/ErrorBoundary';
@@ -237,6 +239,7 @@ function TreeView({ entries, selectedFile, expandedFolders, folderContents, onTo
 }
 
 export default function ChatPage() {
+  const { t } = useTranslation();
   const params = useParams<{ project_id: string }>();
   const projectId = params?.project_id ?? '';
   const router = useRouter();
@@ -3104,7 +3107,7 @@ const persistProjectPreferences = useCallback(
             <button
               onClick={() => router.push('/app')}
               className="flex items-center gap-2 rounded-md px-1.5 py-1 text-zinc-200 transition-colors hover:bg-white/[0.06]"
-              title="Back to home"
+              title={t('workspace.backHome')}
             >
               <Image src="/exelyn-logo.svg" alt="EXELYN AI" width={360} height={80} priority className="h-8 w-auto" />
             </button>
@@ -3215,7 +3218,7 @@ const persistProjectPreferences = useCallback(
                 isCancelling={isCancelling}
                 disabled={isRunning || hasActiveRequests}
                 isRunning={isRunning || hasActiveRequests}
-                placeholder={mode === 'act' ? "Ask EXELYN AI..." : "Chat with EXELYN AI..."}
+                placeholder={mode === 'act' ? t('chat.placeholder.agent') : t('chat.placeholder.chat')}
                 mode={mode}
                 onModeChange={setMode}
                 projectId={projectId}
@@ -3260,7 +3263,7 @@ const persistProjectPreferences = useCallback(
                       }}
                     >
                       <FaDesktop size={12} />
-                      <span>Preview</span>
+                      <span>{t('workspace.preview')}</span>
                     </button>
                     <button
                       type="button"
@@ -3277,7 +3280,7 @@ const persistProjectPreferences = useCallback(
                       }}
                     >
                       <FaCode size={12} />
-                      <span>Code</span>
+                      <span>{t('workspace.code')}</span>
                     </button>
                     <button
                       type="button"
@@ -3293,7 +3296,7 @@ const persistProjectPreferences = useCallback(
                       }}
                     >
                       <FaChartLine size={12} />
-                      <span>Usage</span>
+                      <span>{t('workspace.usage')}</span>
                     </button>
                     <button
                       type="button"
@@ -3312,7 +3315,7 @@ const persistProjectPreferences = useCallback(
                       }}
                     >
                       <Terminal size={12} />
-                      <span>Terminal</span>
+                      <span>{t('workspace.terminal')}</span>
                     </button>
                   </div>
 
@@ -3338,12 +3341,14 @@ const persistProjectPreferences = useCallback(
                       )}
                       <span>
                         {isCheckingTypes
-                          ? 'Checking…'
+                          ? t('workspace.typeChecking')
                           : typeCheckResult
                             ? typeCheckResult.ok
-                              ? 'Type Check OK'
-                              : `${typeCheckResult.errorCount} Type Error${typeCheckResult.errorCount > 1 ? 's' : ''}`
-                            : 'Type Check'}
+                              ? t('workspace.typeCheckOk')
+                              : typeCheckResult.errorCount > 1
+                                ? t('workspace.typeErrors', { count: typeCheckResult.errorCount })
+                                : t('workspace.typeError', { count: typeCheckResult.errorCount })
+                            : t('workspace.typeCheck')}
                       </span>
                     </button>
                   )}
@@ -3370,7 +3375,7 @@ const persistProjectPreferences = useCallback(
                             }
                           }}
                           className="bg-transparent text-sm text-zinc-300 outline-none w-40"
-                          placeholder="route"
+                          placeholder={t('workspace.route')}
                         />
                         <button
                           onClick={() => navigateToRoute(currentRoute)}
@@ -3385,7 +3390,7 @@ const persistProjectPreferences = useCallback(
                         <button 
                           className="h-9 w-9 flex items-center justify-center bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] rounded-lg transition-colors"
                           onClick={refreshPreview}
-                          title="Refresh preview"
+                          title={t('workspace.refreshPreview')}
                         >
                           <FaRedo size={14} />
                         </button>
@@ -3442,7 +3447,7 @@ const persistProjectPreferences = useCallback(
                                 : 'text-zinc-500 hover:text-zinc-400 '
                             }`}
                             onClick={() => setDeviceMode('desktop')}
-                            title="Desktop"
+                            title={t('workspace.desktop')}
                           >
                             <FaDesktop size={14} />
                           </button>
@@ -3454,7 +3459,7 @@ const persistProjectPreferences = useCallback(
                                 : 'text-zinc-500 hover:text-zinc-400 '
                             }`}
                             onClick={() => setDeviceMode('tablet')}
-                            title="Tablet"
+                            title={t('workspace.tablet')}
                           >
                             <Tablet size={14} />
                           </button>
@@ -3466,7 +3471,7 @@ const persistProjectPreferences = useCallback(
                                 : 'text-zinc-500 hover:text-zinc-400 '
                             }`}
                             onClick={() => setDeviceMode('mobile')}
-                            title="Mobile"
+                            title={t('workspace.mobile')}
                           >
                             <FaMobileAlt size={14} />
                           </button>
@@ -3481,8 +3486,8 @@ const persistProjectPreferences = useCallback(
                     type="button"
                     onClick={() => setShowRightPanel(false)}
                     className="h-9 w-9 flex items-center justify-center rounded-lg bg-[#09090B]/70 text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100"
-                    title="Hide canvas"
-                    aria-label="Hide canvas"
+                    title={t('workspace.hideCanvas')}
+                    aria-label={t('workspace.hideCanvas')}
                   >
                     <PanelRightClose size={15} />
                   </button>
@@ -3497,7 +3502,7 @@ const persistProjectPreferences = useCallback(
                           ? 'bg-zinc-800 text-white'
                           : 'bg-[#09090B]/70 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]'
                       }`}
-                      title="Version History & Checkpoints"
+                      title={t('workspace.history')}
                     >
                       <History size={16} />
                     </button>
@@ -4629,17 +4634,17 @@ const persistProjectPreferences = useCallback(
                 type="button"
                 onClick={() => setShowRightPanel(true)}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
-                title="Show canvas"
-                aria-label="Show canvas"
+                title={t('workspace.showCanvas')}
+                aria-label={t('workspace.showCanvas')}
               >
                 <PanelRightOpen size={15} />
               </button>
               <span className="my-1 h-px w-6 bg-white/10" aria-hidden="true" />
               {[
-                { id: 'preview', label: 'Preview', icon: FaDesktop, active: showPreview && !showTerminal && !showUsagePanel },
-                { id: 'code', label: 'Code', icon: Code2, active: !showPreview && !showTerminal && !showUsagePanel },
-                { id: 'terminal', label: 'Terminal', icon: Terminal, active: showTerminal },
-                { id: 'usage', label: 'Usage', icon: Gauge, active: showUsagePanel },
+                { id: 'preview', labelKey: 'workspace.preview', icon: FaDesktop, active: showPreview && !showTerminal && !showUsagePanel },
+                { id: 'code', labelKey: 'workspace.code', icon: Code2, active: !showPreview && !showTerminal && !showUsagePanel },
+                { id: 'terminal', labelKey: 'workspace.terminal', icon: Terminal, active: showTerminal },
+                { id: 'usage', labelKey: 'workspace.usage', icon: Gauge, active: showUsagePanel },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -4653,8 +4658,8 @@ const persistProjectPreferences = useCallback(
                   className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                     tab.active ? 'bg-white/10 text-white' : 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200'
                   }`}
-                  title={tab.label}
-                  aria-label={tab.label}
+                  title={t(tab.labelKey as MessageKey)}
+                  aria-label={t(tab.labelKey as MessageKey)}
                 >
                   <tab.icon size={15} />
                 </button>
