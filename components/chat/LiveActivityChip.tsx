@@ -59,7 +59,9 @@ export default function LiveActivityChip({ activity, visible }: LiveActivityChip
     };
   }, [visible, activity?.state, activity?.requestId]);
 
-  const shouldRender = visible && Boolean(activity) && (isRunning || showSettled);
+  const settled = activity?.state === 'cancelled' || activity?.state === 'error';
+  // A finished turn needs no card: the answer itself is the receipt.
+  const shouldRender = visible && Boolean(activity) && (isRunning || settled);
   const state = activity?.state ?? 'running';
 
   return (
@@ -84,15 +86,26 @@ export default function LiveActivityChip({ activity, visible }: LiveActivityChip
           ) : (
             <XCircle size={12} className="shrink-0 text-red-400" />
           )}
-          <span className="min-w-0 flex-1 truncate">
-            {state === 'running'
-              ? activity?.message?.trim() || 'Agent is working…'
-              : state === 'completed'
-                ? activity?.message?.trim() || 'Agent finished'
-                : state === 'cancelled'
-                  ? activity?.message?.trim() || 'Dibatalkan'
-                  : activity?.message?.trim() || 'Agent stopped with an error'}
-          </span>
+          {state === 'running' ? (
+            <span className="flex min-w-0 flex-1 items-center gap-1 text-zinc-400">
+              Berpikir
+              <span className="inline-flex items-end gap-[2px] pb-[1px]" aria-hidden="true">
+                {[0, 150, 300].map((delay) => (
+                  <span
+                    key={delay}
+                    className="h-[3px] w-[3px] animate-bounce rounded-full bg-zinc-400"
+                    style={{ animationDelay: `${delay}ms`, animationDuration: '900ms' }}
+                  />
+                ))}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate">
+              {state === 'cancelled'
+                ? activity?.message?.trim() || 'Dibatalkan'
+                : activity?.message?.trim() || 'Agent berhenti karena error'}
+            </span>
+          )}
           {state === 'running' && activity && (
             <span className="shrink-0 font-mono text-[10px] text-zinc-500">{formatElapsed(now - activity.startedAt)}</span>
           )}

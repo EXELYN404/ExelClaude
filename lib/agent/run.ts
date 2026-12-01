@@ -906,7 +906,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
       try {
         recordModelRequest(candidate.id);
-        publishStatus(projectId, requestId, 'running', `Menjalankan ${candidate.name}`);
+        publishStatus(projectId, requestId, 'running', 'Berpikir');
         const resolved = candidate.createModel
           ? { model: candidate.createModel() }
           : buildLanguageModel(config!, candidate.id, (info) => {
