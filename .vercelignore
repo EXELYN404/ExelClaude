@@ -1,11 +1,8 @@
 .next
+.next-verify
 .next-prod
 .next-build
-node_modules
-.git
-.vercel
-.openhands
-data
-*.log
-.env*
-video
+coverage
+.env
+.env.local
+.env*.local
