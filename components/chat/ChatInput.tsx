@@ -638,22 +638,33 @@ export default function ChatInput({
               )
             )}
 
-            <ModelSelector
-              className="min-w-0 max-w-[190px] flex-1"
-              options={modelOptionsForCli.map((option) => ({
-                id: option.id,
-                name: option.name,
-                available: option.available,
-              }))}
-              value={selectedModelValue}
-              onChange={(id) => {
-                const option = modelOptionsForCli.find((opt) => opt.id === id);
-                if (!option) return;
-                onModelChange?.(option);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
-              disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
-            />
+            {modelOptionsForCli.length <= 1 ? (
+              // One virtual model: a badge, so no upstream id can ever be picked.
+              <span
+                className="flex h-7 min-w-0 max-w-[190px] flex-1 items-center gap-1.5 truncate rounded-full border border-white/10 bg-white/[0.04] px-2.5 text-[11.5px] text-zinc-300"
+                title={t('chat.autoRoute')}
+              >
+                <Sparkles className="h-3 w-3 shrink-0 text-emerald-300/80" aria-hidden="true" />
+                <span className="truncate">{modelOptionsForCli[0]?.name ?? 'EXELYN Auto-Free'}</span>
+              </span>
+            ) : (
+              <ModelSelector
+                className="min-w-0 max-w-[190px] flex-1"
+                options={modelOptionsForCli.map((option) => ({
+                  id: option.id,
+                  name: option.name,
+                  available: option.available,
+                }))}
+                value={selectedModelValue}
+                onChange={(id) => {
+                  const option = modelOptionsForCli.find((opt) => opt.id === id);
+                  if (!option) return;
+                  onModelChange?.(option);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+                disabled={modelChangeDisabled || !onModelChange || modelOptionsForCli.length === 0}
+              />
+            )}
 
             <button
               id="chatinput-enhance-prompt-button"

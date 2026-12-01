@@ -226,11 +226,14 @@ export function recordGatewayQuota(
   persistLayerState(layer);
 }
 
-/** Switch away *before* the provider starts rejecting: remaining quota is 0. */
+/**
+ * Switch away *before* the provider starts rejecting: below two request units
+ * (or 2 × 2500 tokens) the next call is a coin flip, so the pair is parked.
+ */
 export function layerQuotaExhausted(layer: GatewayLayer): boolean {
   const quota = layerQuota.get(layerKeyOf(layer));
   if (!quota || quota.remaining === null) return false;
-  if (quota.remaining > 0) return false;
+  if (quota.remaining >= 2) return false;
   if (quota.resetAtMs !== null && Date.now() >= quota.resetAtMs) {
     layerQuota.delete(layerKeyOf(layer));
     return false;

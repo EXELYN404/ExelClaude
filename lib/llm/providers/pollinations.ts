@@ -1,28 +1,41 @@
-import type { GatewayProvider } from './types';
+import type { GatewayProvider, ProviderModelSpec } from './types';
 
 /**
  * Pollinations AI — OpenAI-compatible text gateway at
  * `https://gen.pollinations.ai/v1`, plus a Flux image endpoint the router calls
  * directly (see `lib/llm/pollinations-image.ts`).
  *
- * Every model below is free on the anonymous/free tier; the key only raises the
- * limits, so the tier stays at zero spend.
+ * Only the anonymous/free tier is allowed: the `openai` and `deepseek` ids bill
+ * the account's paid balance and answer `402 / "This model uses the paid
+ * balance only"`. The allowlist below is the single source of truth, so a stale
+ * id can never reach the gateway.
  */
 export const POLLINATIONS_BASE_URL = 'https://gen.pollinations.ai/v1';
 export const POLLINATIONS_IMAGE_URL = 'https://gen.pollinations.ai/image';
+
+/** Free text ids only. Adding a paid id here breaks the zero-spend guarantee. */
+export const POLLINATIONS_FREE_TEXT_MODELS = ['openai-fast', 'mistral', 'qwen', 'qwen-coder'] as const;
+
+const FREE_SET: ReadonlySet<string> = new Set(POLLINATIONS_FREE_TEXT_MODELS);
+
+const POLLINATIONS_MODELS: ProviderModelSpec[] = [
+    // Fast chat (pool A), planning (B1) and vision-friendly turns (C).
+    { id: 'openai-fast', modelEnv: 'POLLINATIONS_TEXT_MODEL', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'C'] },
+    { id: 'mistral', supportsTools: true, pools: ['A'] },
+    { id: 'qwen', supportsTools: true, pools: ['A', 'B1'] },
+    // Coding (pool B2). Image work uses the Flux endpoint, never a text model.
+    { id: 'qwen-coder', supportsTools: true, pools: ['B2'] },
+];
 
 export const pollinationsProvider: GatewayProvider = {
   key: 'pollinations',
   apiKeyEnv: ['POLLINATIONS_API_KEY'],
   baseURL: POLLINATIONS_BASE_URL,
-  models: [
-    // General chat (pool A) and planning (pool B1).
-    { id: 'openai', modelEnv: 'POLLINATIONS_TEXT_MODEL', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
-    { id: 'mistral', supportsTools: true, pools: ['A'] },
-    { id: 'qwen', supportsTools: true, pools: ['A', 'B1'] },
-    // Reasoning / planning (pool B1) and coding (pool B2).
-    { id: 'deepseek', modelEnv: 'POLLINATIONS_REASONING_MODEL', supportsTools: true, pools: ['B1', 'B2'] },
-    { id: 'qwen-coder', supportsTools: true, pools: ['B2'] },
-  ],
+  // Belt and braces: the allowlist filters whatever a future edit adds here.
+  models: POLLINATIONS_MODELS.filter((model) => FREE_SET.has(model.id)),
   quotaHeaders: [],
 };
+
+export function isPollinationsFreeModel(id: string | null | undefined): boolean {
+  return Boolean(id) && FREE_SET.has(id as string);
+}

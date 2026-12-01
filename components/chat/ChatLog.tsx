@@ -11,6 +11,7 @@ import { useRealtimeStream } from '@/hooks/useRealtimeStream';
 import { Brain } from 'lucide-react';
 import ToolResultItem from './ToolResultItem';
 import ThinkingSection from './ThinkingSection';
+import { normalizeThinkingMarkup } from '@/lib/chat/thinking';
 import type { ChatMessage, RealtimeEvent, RealtimeStatus } from '@/types';
 import { toChatMessage, normalizeChatContent } from '@/lib/serializers/client/chat';
 import { toRelativePath } from '@/lib/utils/path';
@@ -106,12 +107,13 @@ const PLANNING_MARKDOWN_COMPONENTS = {
 };
 
 const MemoizedMarkdownWithThinking = React.memo(function MemoizedMarkdownWithThinking({
-  content,
+  content: rawContent,
   streaming = false,
 }: {
   content: string;
   streaming?: boolean;
 }): ReactElement {
+  const content = normalizeThinkingMarkup(rawContent);
   if (!content.includes('<thinking>')) {
     return (
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={PLANNING_MARKDOWN_COMPONENTS}>

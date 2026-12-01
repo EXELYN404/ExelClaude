@@ -94,13 +94,30 @@ export interface QuotaSnapshot {
 export function parseQuotaSnapshot(headers: HeaderBag, now = Date.now()): QuotaSnapshot | null {
   if (!headers) return null;
   const limitRaw = readHeader(headers, 'x-ratelimit-limit');
-  const remainingRaw = readHeader(headers, 'x-ratelimit-remaining');
+  const remainingRaw =
+    readHeader(headers, 'x-ratelimit-remaining') ?? readHeader(headers, 'x-ratelimit-remaining-requests');
+  const remainingTokens = readHeader(headers, 'x-ratelimit-remaining-tokens');
   const resetRaw = readHeader(headers, 'x-ratelimit-reset');
-  if (limitRaw === null && remainingRaw === null && resetRaw === null) return null;
+  const retryAfter = readHeader(headers, 'retry-after');
+  if (
+    limitRaw === null &&
+    remainingRaw === null &&
+    remainingTokens === null &&
+    resetRaw === null &&
+    retryAfter === null
+  ) {
+    return null;
+  }
 
   const limit = limitRaw !== null && Number.isFinite(Number(limitRaw)) ? Number(limitRaw) : null;
-  const remaining =
+  let remaining =
     remainingRaw !== null && Number.isFinite(Number(remainingRaw)) ? Number(remainingRaw) : null;
+  // Tokens are folded into request units (1 unit = 2500 tokens) so one number
+  // can express both limits.
+  if (remainingTokens !== null && Number.isFinite(Number(remainingTokens))) {
+    const tokenUnits = Number(remainingTokens) / 2500;
+    remaining = remaining === null ? tokenUnits : Math.min(remaining, tokenUnits);
+  }
   let resetAtMs: number | null = null;
   if (resetRaw !== null) {
     const numeric = Number(resetRaw);
@@ -109,6 +126,17 @@ export function parseQuotaSnapshot(headers: HeaderBag, now = Date.now()): QuotaS
     } else {
       const duration = parseDurationMs(resetRaw);
       if (duration !== null) resetAtMs = now + duration;
+    }
+  }
+  if (retryAfter !== null) {
+    const numeric = Number(retryAfter);
+    const wait = Number.isFinite(numeric)
+      ? numeric * 1000
+      : parseDurationMs(retryAfter);
+    if (wait && wait > 0) {
+      // Explicit back-off: treat the pair as spent until the window resets.
+      remaining = 0;
+      resetAtMs = now + wait;
     }
   }
   return { limit, remaining, resetAtMs };

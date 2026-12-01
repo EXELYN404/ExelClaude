@@ -24,6 +24,7 @@ export type { GatewayProvider, ProviderModelSpec } from './types';
  */
 export const PROVIDERS: GatewayProvider[] = [
   opencodeZenProvider,
+  githubModelsProvider,
   pollinationsProvider,
   hfSpaceProvider,
   groqProvider,
@@ -33,7 +34,6 @@ export const PROVIDERS: GatewayProvider[] = [
   sambanovaProvider,
   kiloProvider,
   geminiProvider,
-  githubModelsProvider,
   zaiProvider,
   llmGatewayProvider,
   openRouterProvider,

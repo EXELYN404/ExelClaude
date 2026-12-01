@@ -4,6 +4,8 @@ import { generateText } from 'ai';
 import { EXELYN_FREE_MODEL_ID } from '@/lib/constants/exelyn';
 import { gatewayCandidates } from './gateways';
 import { neutralizeFreeModelError } from './exelyn-free';
+import { isBillingLeak, scrubBilling } from './billing-guard';
+import { stripThinking } from '@/lib/chat/thinking';
 import type { RoutingPool } from './pools';
 import type { BrainProfile } from './task-intent';
 
@@ -66,7 +68,13 @@ export async function runUnifiedCompletion(options: {
       });
       const text = result.text?.trim();
       if (!text) throw new Error('Empty answer');
-      return { text, model: EXELYN_FREE_MODEL_ID, provider: candidate.layer.key };
+      // Paid-balance / wrong-account answers are upstream failures, not replies.
+      if (isBillingLeak(text)) throw new Error('upstream billing restriction');
+      return {
+        text: stripThinking(scrubBilling(text)),
+        model: EXELYN_FREE_MODEL_ID,
+        provider: candidate.layer.key,
+      };
     } catch (error) {
       lastError = error;
     }

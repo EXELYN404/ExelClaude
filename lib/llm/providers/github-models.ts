@@ -1,12 +1,20 @@
 import type { GatewayProvider } from './types';
 
-/** GitHub Models, authenticated with the user's own OAuth token (no extra key). */
+/**
+ * GitHub Models, authenticated with the user's own OAuth token (no extra key).
+ * Second in every text/coding pool: it is free, reliable, and keeps Pollinations
+ * quota for image work.
+ */
 export const githubModelsProvider: GatewayProvider = {
   key: 'github-models',
   apiKeyEnv: ['GITHUB_TOKEN'],
   baseURL: 'https://models.github.ai/inference',
   models: [
-    { id: 'openai/gpt-4o-mini', modelEnv: 'GITHUB_MODELS_MODEL', supportsTools: true, supportsVision: true },
+    { id: 'openai/gpt-4o-mini', modelEnv: 'GITHUB_MODELS_MODEL', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
+    { id: 'openai/gpt-4o', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
+    { id: 'meta/Llama-3.3-70B-Instruct', supportsTools: true, pools: ['A', 'B1', 'B2'] },
+    { id: 'deepseek/DeepSeek-R1', supportsTools: true, pools: ['B1', 'B2'] },
+    { id: 'qwen/qwen2.5-coder-32b-instruct', supportsTools: true, pools: ['B2'] },
   ],
   quotaHeaders: [],
 };

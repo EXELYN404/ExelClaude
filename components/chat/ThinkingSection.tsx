@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Brain, ChevronDown, Loader2 } from 'lucide-react';
+import { useTranslation } from '@/contexts/I18nContext';
 
 interface ThinkingSectionProps {
   content: string;
@@ -33,7 +34,10 @@ export default function ThinkingSection({
     }
   }, [isStreaming]);
 
-  const label = isStreaming ? 'Thinking...' : `Thought for ${formatDuration((finishedAt ?? Date.now()) - startedAt.current)}`;
+  const { t } = useTranslation();
+  const label = isStreaming
+    ? t('agent.thinking')
+    : `${t('agent.thought')} · ${formatDuration((finishedAt ?? Date.now()) - startedAt.current)}`;
 
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-white/10 bg-white/[0.02]">

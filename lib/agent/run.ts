@@ -17,6 +17,8 @@ import { isImageRequest } from '@/lib/llm/image-intent';
 import { generateImageMarkdown } from '@/lib/llm/pollinations-image';
 import { selectPool } from '@/lib/llm/pools';
 import { isConversationalTurn } from './conversational';
+import { isBillingLeak, scrubBilling } from '@/lib/llm/billing-guard';
+import { stripThinking } from '@/lib/chat/thinking';
 import { prisma } from '@/lib/db/client';
 import { streamManager } from '@/lib/services/stream';
 import { createRealtimeMessage, serializeMessage } from '@/lib/serializers/chat';
@@ -906,7 +908,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
               projectId,
               role: 'assistant',
               messageType: 'chat',
-              content: composeAssistantContent(text, nativeReasoning),
+              content: scrubBilling(composeAssistantContent(text, nativeReasoning)),
               conversationId: conversationId ?? null,
               cliSource: 'openrouter',
               requestId,
@@ -980,6 +982,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
             if (delta) {
               text += delta;
               publishedChars += delta.length;
+              // A 200 whose body is a billing sentence is a failed upstream, not
+              // an answer: block the layer and let the chain rotate silently.
+              if (isBillingLeak(text)) {
+                if (candidate.layer) {
+                  markGatewayBlocked(candidate.layer, new Error('upstream billing restriction'));
+                }
+                throw new Error('upstream billing restriction');
+              }
               publishStreaming();
             }
           } else if (part.type === 'error') {
@@ -1102,7 +1112,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     let inputTokens = 0;
     let outputTokens = 0;
     if (deadlineReached && !finishSummary && !cancelled) {
-      const partial = composeAssistantContent(text, nativeReasoning).trim();
+      const partial = stripThinking(composeAssistantContent(text, nativeReasoning));
       const content = `${partial ? `${partial}\n\n` : ''}⏳ Batas aman satu invocation (45 detik) tercapai. Pekerjaan yang sudah selesai tersimpan; saya lanjutkan otomatis di bagian berikutnya.`;
       const message = await createMessage({
         id: assistantMessageId,
@@ -1137,8 +1147,10 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
     if (cancelled) throw new RunCancelledError();
 
-    const finalText = composeAssistantContent(text, nativeReasoning).trim() ||
-      finishSummary ||
+    // Reasoning never belongs in the saved answer, and a billing sentence must
+    // never reach the transcript.
+    const finalText = stripThinking(composeAssistantContent(text, nativeReasoning)) ||
+      stripThinking(finishSummary ?? '') ||
       `Task completed. Workspace provider: ${workspace.provider}.`;
 
     const assistantMessage = await createMessage({

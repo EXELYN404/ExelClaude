@@ -46,10 +46,10 @@ export function selectPool(input: PoolSelectionInput): RoutingPool {
  * cascade, and each gateway's own health still reorders its models.
  */
 export const POOL_LEAD: Record<RoutingPool, BrainLayerKey[]> = {
-  A: ['opencode-zen', 'pollinations', 'github-models', 'groq', 'cerebras', 'zai', 'gemini', 'llm-gateway', 'kilo'],
-  B1: ['opencode-zen', 'pollinations', 'github-models', 'llm-gateway', 'kilo', 'gemini', 'cerebras', 'groq'],
-  B2: ['opencode-zen', 'pollinations', 'github-models', 'llm-gateway', 'kilo', 'cerebras', 'gemini', 'groq'],
-  C: ['opencode-zen', 'pollinations', 'github-models', 'llm-gateway', 'gemini'],
+  A: ['opencode-zen', 'github-models', 'llm-gateway', 'pollinations', 'kilo', 'groq', 'cerebras', 'zai', 'gemini', 'cloudflare', 'nvidia', 'sambanova', 'hf-space', 'openrouter'],
+  B1: ['opencode-zen', 'github-models', 'llm-gateway', 'pollinations', 'kilo', 'gemini', 'cerebras', 'zai', 'groq', 'nvidia', 'sambanova', 'cloudflare', 'hf-space', 'openrouter'],
+  B2: ['opencode-zen', 'github-models', 'llm-gateway', 'kilo', 'pollinations', 'cerebras', 'gemini', 'nvidia', 'sambanova', 'zai', 'groq', 'cloudflare', 'hf-space', 'openrouter'],
+  C: ['opencode-zen', 'github-models', 'pollinations', 'zai', 'gemini', 'llm-gateway', 'groq', 'cloudflare', 'openrouter'],
   D: ['pollinations'],
 };
 

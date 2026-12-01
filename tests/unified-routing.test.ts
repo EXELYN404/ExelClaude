@@ -4,6 +4,8 @@ import { POOL_LEAD, selectPool, servesPool } from '@/lib/llm/pools';
 import { compactToolOutput, dedupeRepeatedReads, MAX_TOOL_OUTPUT_CHARS } from '@/lib/agent/compaction';
 import { extractToolCalls, stripToolCallText } from '@/lib/agent/tool-call-normalizer';
 import { isConversationalTurn, isRepeatedCommand } from '@/lib/agent/conversational';
+import { normalizeThinkingMarkup, stripThinking } from '@/lib/chat/thinking';
+import { isBillingLeak, scrubBilling } from '@/lib/llm/billing-guard';
 
 describe('image intent', () => {
   it('detects a generation request in both languages', () => {
@@ -115,5 +117,46 @@ describe('conversational turns', () => {
     expect(isRepeatedCommand('npm run build', ['npm run build'])).toBe(false);
     expect(isRepeatedCommand('npm run build', ['npm run build', 'npm  run  build'])).toBe(true);
     expect(isRepeatedCommand('npm test', ['npm run build', 'npm run build'])).toBe(false);
+  });
+});
+
+describe('thinking tags never leak', () => {
+  it('normalises every reasoning dialect into one block', () => {
+    const dialects = [
+      '<thinking>plan A</thinking>jawaban',
+      '<thinking>plan A</thinking>jawaban',
+      '<thought>plan A</thought>jawaban',
+      'Thinking: plan A\n</thinking>jawaban',
+      '<reasoning>plan A</reasoning>jawaban',
+    ];
+    for (const raw of dialects) {
+      const out = normalizeThinkingMarkup(raw);
+      expect(out).toContain('<thinking>');
+      expect(out).not.toMatch(/<\/?(?:think|thought|reasoning)>/i);
+      expect(stripThinking(raw)).toBe('jawaban');
+    }
+  });
+
+  it('strips an orphaned closing tag with no opener', () => {
+    expect(stripThinking('thinking...\nmembaca file\n</thinking>\nHalo!')).toBe('Halo!');
+  });
+
+  it('keeps the answer when no reasoning is present', () => {
+    expect(stripThinking('Halo! Ada yang bisa saya bantu?')).toBe('Halo! Ada yang bisa saya bantu?');
+  });
+});
+
+describe('billing sentences are upstream failures', () => {
+  it('recognises the paid-balance body', () => {
+    expect(isBillingLeak('This model uses the paid balance only.')).toBe(true);
+    expect(isBillingLeak("If this isn't your Pollinations account, sign in.")).toBe(true);
+    expect(isBillingLeak('Berikut kode komponennya.')).toBe(false);
+  });
+
+  it('scrubs a leaked sentence out of a partial answer', () => {
+    const dirty = 'Ini jawaban.\n\nThis model uses the paid balance only.\n\nSisanya aman.';
+    const clean = scrubBilling(dirty);
+    expect(clean).not.toMatch(/paid balance/i);
+    expect(clean).toContain('Ini jawaban.');
   });
 });

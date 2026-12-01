@@ -201,6 +201,10 @@ const en = {
   'greeting.status.guest': 'Guest session — sign in to save your work',
 
   'verify.running': 'Running build & type check…',
+  'chat.autoRoute': 'EXELYN Auto-Free picks the best free model for every request.',
+  'agent.thinking': 'Thinking…',
+  'agent.thought': 'Thought',
+  'agent.steps': 'steps',
   'verify.retrying': 'Fixing build errors…',
   'verify.passed': 'Build & type check passed',
   'verify.failed': 'Build failed — fixing it',
@@ -401,6 +405,10 @@ const id: Record<MessageKey, string> = {
   'greeting.status.guest': 'Sesi tamu — masuk untuk menyimpan pekerjaan',
 
   'verify.running': 'Menjalankan build & type check…',
+  'chat.autoRoute': 'EXELYN Auto-Free memilih model gratis terbaik untuk setiap permintaan.',
+  'agent.thinking': 'Berpikir…',
+  'agent.thought': 'Selesai berpikir',
+  'agent.steps': 'langkah',
   'verify.retrying': 'Memperbaiki error build…',
   'verify.passed': 'Build & type check lolos',
   'verify.failed': 'Build gagal — sedang diperbaiki',
