@@ -9,6 +9,7 @@
 export type BrainProfile = 'fast-chat' | 'code-specialist' | 'agent-architect';
 
 export type BrainLayerKey =
+  | 'opencode-zen'
   | 'hf-space'
   | 'groq'
   | 'cloudflare'
@@ -28,21 +29,22 @@ export type BrainLayerKey =
  * one in milliseconds. `GATEWAY_ORDER` overrides this at deploy time.
  */
 /**
- * Kilo leads EXELYN Auto-Free: its free router has no daily cap, so it is the
- * one upstream that never runs out. Everything else is a fallback — Groq and
- * Z.AI are faster, so they take over as soon as Kilo measures slow.
+ * OpenCode Zen leads EXELYN Auto-Free: its free tier rotates across eleven
+ * models with no paid spend, so it absorbs the first attempt of every turn.
+ * Everything else keeps its previous position as a fallback, so a 429, a
+ * timeout or a dead model slides into the next gateway without ending a turn.
  */
 export const BRAIN_PRIORITY: Record<BrainProfile, BrainLayerKey[]> = {
   'fast-chat': [
-    'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
+    'opencode-zen', 'hf-space', 'kilo', 'groq', 'cloudflare', 'zai', 'gemini', 'cerebras',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'code-specialist': [
-    'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
+    'opencode-zen', 'hf-space', 'kilo', 'cerebras', 'cloudflare', 'groq', 'gemini', 'zai',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
   'agent-architect': [
-    'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
+    'opencode-zen', 'hf-space', 'kilo', 'cloudflare', 'cerebras', 'groq', 'zai', 'gemini',
     'nvidia', 'sambanova', 'llm-gateway', 'openrouter', 'github-models',
   ],
 };

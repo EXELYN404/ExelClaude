@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { EXELYN_FREE_UPSTREAM_OPTIONS } from '@/lib/constants/exelyn';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '';
 
@@ -30,10 +31,15 @@ export function useOpenRouterModels() {
       );
       if (!response.ok) throw new Error(`Failed to load models (${response.status})`);
       const payload = (await response.json()) as FreeModelsResponse;
-      setModels(Array.isArray(payload.models) ? payload.models : []);
+      // OpenCode Zen free models lead: they are the first gateway of the
+      // branded router, so pinning one of them is a first-class choice.
+      setModels([
+        ...EXELYN_FREE_UPSTREAM_OPTIONS.map((option) => ({ ...option, contextLength: null })),
+        ...(Array.isArray(payload.models) ? payload.models : []),
+      ]);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Failed to load models');
-      setModels([]);
+      setModels(EXELYN_FREE_UPSTREAM_OPTIONS.map((option) => ({ ...option, contextLength: null })));
     } finally {
       setLoading(false);
     }

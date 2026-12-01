@@ -44,6 +44,7 @@ import {
   neutralizeFreeModelError,
 } from '@/lib/llm/exelyn-free';
 import { AUTO_FREE_MODEL_ID } from '@/lib/llm/openrouter';
+import { parseExelynFreeUpstream } from '@/lib/constants/exelyn';
 import {
   EXELYN_BUSY_MESSAGE,
   gatewayCandidates,
@@ -426,6 +427,8 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       (!requested ||
         requested === 'auto' ||
         requested === EXELYN_FREE_MODEL_ID ||
+        // `exelyn-free:<zen-model>` pins one OpenCode Zen free model.
+        parseExelynFreeUpstream(requested) !== null ||
         // Legacy alias still stored on older project rows.
         requested === AUTO_FREE_MODEL_ID);
     // The branded model is served by the gateway chain, which never touches the
@@ -463,10 +466,14 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // Inherit cooldowns/parking from other instances before ranking the chain,
     // so a fresh instance does not re-probe a gateway that just ran dry.
     if (wantsExelyn) await hydrateGatewayState();
+    // A pinned Zen model keeps its first slot while healthy; the rest of the
+    // chain is untouched, so a 429 on it still falls through to every fallback.
+    const pinnedUpstream = wantsExelyn ? parseExelynFreeUpstream(requested) : null;
     const gatewayChain = gatewayCandidates({
       toolsOnly: !isChatMode,
       profile: brainProfile,
       vision: hasImages,
+      preferModelId: pinnedUpstream,
     }).filter(
       (candidate) => isChatMode || candidate.supportsTools,
     );

@@ -7,6 +7,7 @@ import { hfSpaceProvider } from './hf-space';
 import { kiloProvider } from './kilo';
 import { llmGatewayProvider } from './llm-gateway';
 import { nvidiaProvider } from './nvidia';
+import { opencodeZenProvider } from './opencode-zen';
 import { openRouterProvider } from './openrouter';
 import { sambanovaProvider } from './sambanova';
 import type { GatewayProvider } from './types';
@@ -21,6 +22,7 @@ export type { GatewayProvider, ProviderModelSpec } from './types';
  * with `GATEWAY_ORDER`.
  */
 export const PROVIDERS: GatewayProvider[] = [
+  opencodeZenProvider,
   hfSpaceProvider,
   groqProvider,
   cloudflareProvider,

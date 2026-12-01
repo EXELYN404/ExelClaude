@@ -15,10 +15,40 @@ UI ── "EXELYN Auto-Free"
         └── lib/agent/run.ts         the attempt loop (rotation, timeouts)
 ```
 
+## Priority
+
+`opencode-zen` leads every profile (fast-chat, code-specialist, agent-architect).
+Its eleven free models rotate inside the gateway: the least recently used model
+of the leading gateway goes first, and at most `GATEWAY_LEAD_MODELS` (default 2)
+of them enter one turn so the attempt budget always reaches the fallbacks. A
+429, a timeout or a dead id rotates to the next model, then to the next
+gateway in the order below — streaming and tool calls are unaffected because the
+attempt loop never splices two answers together.
+
+### OpenCode Zen free allowlist
+
+Only these ids are ever sent to `https://opencode.ai/zen/v1` (single source:
+`lib/constants/exelyn.ts`):
+
+`beam-free`, `big-pickle`, `deepseek-v4.1-flash-free`, `flint-40b-free`,
+`hy4-flash-free`, `iceman-free`, `mimo-v2.6-flash-free`,
+`nemotron-3.5-lightning-free`, `nemotron-3.5-super-vl-free`,
+`seaglass-alpha-free`, `tidepool-alpha-free`.
+
+Pinning one in the model selector sends `exelyn-free:<id>`; the server keeps the
+branded id for usage and errors.
+
+> Live check (2026-11-29): `GET /zen/v1/models` returns 10 of the 11 ids
+> (`tidepool-alpha-free` is not published yet) and `POST /chat/completions` on
+> `beam-free` / `big-pickle` answers `429 FreeUsageLimitError` — free models are
+> currently gated to the OpenCode client, so the chain rotates through them and
+> falls back within the same turn.
+
 ## Providers
 
 | Key | Base URL | Default model | Tools | Vision | Live quota signal |
 | --- | --- | --- | --- | --- | --- |
+| `opencode-zen` | `https://opencode.ai/zen/v1` | 11 free ids, see below | yes | `nemotron-3.5-super-vl-free` | none observed |
 | `groq` | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | yes | no | none observed |
 | `kilo` | `https://api.kilo.ai/api/openrouter` | `kilo-auto/free` | yes | no | none observed |
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.0-flash` | yes | **yes** | none observed |

@@ -1,5 +1,6 @@
 import { EXELYN_FREE_MODEL_ID, EXELYN_FREE_MODEL_NAME } from './exelyn';
 import { AUTO_FREE_MODEL_ID } from './openrouter';
+import { EXELYN_FREE_UPSTREAM_OPTIONS } from './exelyn';
 import { CLAUDE_DEFAULT_MODEL, CLAUDE_MODEL_DEFINITIONS, getClaudeModelDisplayName, normalizeClaudeModelId } from './claudeModels';
 import { CODEX_DEFAULT_MODEL, CODEX_MODEL_DEFINITIONS, getCodexModelDisplayName, normalizeCodexModelId } from './codexModels';
 import { CURSOR_DEFAULT_MODEL, CURSOR_MODEL_DEFINITIONS, getCursorModelDisplayName, normalizeCursorModelId } from './cursorModels';
@@ -107,7 +108,9 @@ export function getModelDisplayName(cli: string | null | undefined, modelId?: st
     }
     case 'openrouter': {
       const normalized = normalizeModelId('openrouter', modelId);
-      return normalized === EXELYN_FREE_MODEL_ID ? EXELYN_FREE_MODEL_NAME : normalized;
+      if (normalized === EXELYN_FREE_MODEL_ID) return EXELYN_FREE_MODEL_NAME;
+      const pinned = EXELYN_FREE_UPSTREAM_OPTIONS.find((option) => option.id === normalized);
+      return pinned ? pinned.name : normalized;
     }
     case 'claude':
     default:

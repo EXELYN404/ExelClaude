@@ -310,6 +310,32 @@ function latencyScore(layer: GatewayLayer): number {
   return entry.ttftMs;
 }
 
+/**
+ * When the last successful (or failed) attempt on a layer happened. Never-used
+ * layers read 0, so they lead their gateway on the first turn.
+ */
+function lastUsedAt(layer: GatewayLayer): number {
+  return layerLatency.get(layerKeyOf(layer))?.at ?? 0;
+}
+
+/**
+ * How many models of the leading gateway may enter one turn. OpenCode Zen lists
+ * eleven free models; without a cap they would fill the whole attempt budget and
+ * a fallback gateway would never be reached in the same turn.
+ */
+const LEAD_MODEL_LIMIT = Math.max(1, Number(process.env.GATEWAY_LEAD_MODELS ?? 2));
+
+function capLeadGateway(layers: GatewayLayer[]): GatewayLayer[] {
+  const head = layers[0];
+  if (!head) return layers;
+  let seen = 0;
+  return layers.filter((layer) => {
+    if (layer.key !== head.key) return true;
+    seen += 1;
+    return seen <= LEAD_MODEL_LIMIT;
+  });
+}
+
 /** 0 healthy · 1 quota nearly gone · 2 cooling down · 3 needs operator action. */
 function layerPenalty(layer: GatewayLayer): number {
   if (layerBlockedMs(layer) > 0) return 3;
@@ -332,7 +358,7 @@ export const EXELYN_BUSY_MESSAGE =
  */
 export function gatewayLayersFor(
   profile: BrainProfile,
-  options: { toolsOnly?: boolean; vision?: boolean } = {},
+  options: { toolsOnly?: boolean; vision?: boolean; preferModelId?: string | null } = {},
 ): GatewayLayer[] {
   const rank = profileRank(profile);
   const disabled = disabledProviders();
@@ -353,12 +379,27 @@ export function gatewayLayersFor(
     }
     const byRank = (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99);
     if (byRank !== 0) return byRank;
+    // Same gateway: least recently used first, so a provider that ships many
+    // free models (OpenCode Zen) rotates through all of them instead of pinning
+    // the first one forever.
+    const byUse = lastUsedAt(a) - lastUsedAt(b);
+    if (byUse !== 0) return byUse;
     return latencyScore(a) - latencyScore(b);
   });
-  if (!options.toolsOnly) return ordered;
+  // A pinned model (the user picked one Zen id) leads even when the lead cap
+  // would have dropped it from this turn.
+  const preferred = options.preferModelId
+    ? (() => {
+        const index = ordered.findIndex((layer) => layer.modelId === options.preferModelId);
+        if (index <= 0) return ordered;
+        return [ordered[index], ...ordered.slice(0, index), ...ordered.slice(index + 1)];
+      })()
+    : ordered;
+  const bounded = capLeadGateway(preferred);
+  if (!options.toolsOnly) return bounded;
   return [
-    ...ordered.filter((layer) => layer.supportsTools),
-    ...ordered.filter((layer) => !layer.supportsTools),
+    ...bounded.filter((layer) => layer.supportsTools),
+    ...bounded.filter((layer) => !layer.supportsTools),
   ];
 }
 
@@ -391,11 +432,17 @@ export interface GatewayCandidate {
 }
 
 export function gatewayCandidates(
-  options: { toolsOnly?: boolean; profile?: BrainProfile; vision?: boolean } = {},
+  options: {
+    toolsOnly?: boolean;
+    profile?: BrainProfile;
+    vision?: boolean;
+    preferModelId?: string | null;
+  } = {},
 ): GatewayCandidate[] {
   const layers = gatewayLayersFor(options.profile ?? 'agent-architect', {
     toolsOnly: options.toolsOnly ?? true,
     vision: options.vision ?? false,
+    preferModelId: options.preferModelId ?? null,
   });
   return layers.map((layer) => ({
     id: EXELYN_FREE_MODEL_ID,

@@ -209,7 +209,7 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
         initial={{ opacity: 0, y: 8 }}
         animate={ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="mx-auto max-w-3xl text-balance text-[26px] font-light leading-[1.25] tracking-[-0.01em] text-zinc-100 sm:text-[32px]"
+        className="mx-auto max-w-2xl text-balance text-[19px] font-normal leading-[1.35] tracking-[-0.022em] text-zinc-100 sm:text-[23px]"
         aria-live="polite"
       >
         {greetingText}
@@ -218,7 +218,7 @@ export function DynamicGreeting({ seed = 0 }: DynamicGreetingProps) {
         initial={{ opacity: 0 }}
         animate={ready ? { opacity: 1 } : { opacity: 0 }}
         transition={{ duration: 0.45, delay: 0.12 }}
-        className="mx-auto mt-3 flex max-w-2xl items-center justify-center gap-2 text-[13px] text-zinc-500"
+        className="mx-auto mt-2.5 flex max-w-2xl items-center justify-center gap-2 text-[12px] text-zinc-500"
       >
         {statusText ? <span>{statusText}</span> : null}
         {!user && !authLoading ? (
