@@ -32,8 +32,8 @@ Both run in the user's browser through StackBlitz WebContainers (`@webcontainer/
 - Supabase `DATABASE_URL` uses the pooler with `connection_limit=5`. A value of `1` causes Prisma P2024 pool timeouts under parallel API calls.
 - Do not `git add -A` while `.next-prod/` exists: its 138 MB webpack packs are rejected by GitHub and by the Vercel CLI upload.
 
-## Status (2026-11-29)
+## Status (2026-12-01)
 
-Shipped on `main` (866d76f, c54d3a0, b3ebcb8) and deployed to Vercel. Verified on production: login, project create, chat round-trip (assistant reply persisted in `messages`), container boot, `npm install`, dev server reachable inside the container, `node -v` → v24.22.2.
+`main` is green and https://exelyn-ai.vercel.app serves the build from b7b6e25 (OpenCode Zen leading EXELYN Auto-Free, i18n en/id + context greeting, collapsible canvas rail, chat/agent split with GitHub repo tools). A recycled sandbox rebuilds with `npm ci`, `npm run env:restore`, `npm run dev:bg`; `npm run doctor` then reports `all good`.
 
-Open items: visual check of the preview iframe in a real Chrome, and one full agent turn that writes files then previews them.
+Open items: a real-Chrome check of the preview iframe, one full agent turn that writes files and then previews them, and a production chat round-trip through OpenCode Zen — its key is Vercel-`sensitive`, so the sandbox cannot call that upstream itself.
