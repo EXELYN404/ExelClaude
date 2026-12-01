@@ -352,10 +352,24 @@ const status = (value: Partial<SandboxPreviewStatus>): SandboxPreviewStatus => (
   state: 'idle', url: null, port: null, error: null, ...value,
 });
 
+/**
+ * The engine answers with a path (`/preview/{id}/`), but only `/gradio_api/*`
+ * reaches Python from outside — anything else is answered by Gradio's own SPA,
+ * which is why the preview iframe showed the Gradio page. Prefix it.
+ */
+async function absolutePreviewUrl(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  if (/^https?:/i.test(url)) return url;
+  const prefix = await sandboxPrefix();
+  const path = url.startsWith('/') ? url : `/${url}`;
+  const withPrefix = prefix && !path.startsWith(`${prefix}/`) ? `${prefix}${path}` : path;
+  return `${BASE_URL}${withPrefix}`;
+}
+
 export async function startPreview(projectId: string, force = false): Promise<SandboxPreviewStatus> {
   await syncProjectFiles(projectId);
   const data = await call<SandboxPreviewStatus>('/api/preview/start', { project_id: projectId, force }, 180_000);
-  return status({ ...data, url: data.url ? new URL(data.url, HF_SANDBOX_URL).toString() : null });
+  return status({ ...data, url: await absolutePreviewUrl(data.url) });
 }
 
 export async function startInstall(projectId: string): Promise<void> {
@@ -364,7 +378,7 @@ export async function startInstall(projectId: string): Promise<void> {
 
 export async function previewStatus(projectId: string): Promise<SandboxPreviewStatus> {
   const data = await call<SandboxPreviewStatus>('/api/preview/status', { project_id: projectId });
-  return status({ ...data, url: data.url ? new URL(data.url, HF_SANDBOX_URL).toString() : null });
+  return status({ ...data, url: await absolutePreviewUrl(data.url) });
 }
 
 export async function stopPreview(projectId: string): Promise<void> {
