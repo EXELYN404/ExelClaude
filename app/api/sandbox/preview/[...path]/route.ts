@@ -57,7 +57,11 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
 
   const suffix = rest.length ? `/${rest.join('/')}` : '/';
   const search = new URL(request.url).search;
-  const target = `${upstreamBase}${suffix}${search}`;
+  // `previewUpstream` already ends with a slash; appending the request suffix
+  // verbatim produced `.../preview/{id}//`, which the engine answered with its
+  // own landing page instead of the app.
+  const base = upstreamBase.replace(/\/+$/, '');
+  const target = `${base}${suffix}${search}`;
   const prefix = `/api/sandbox/preview/${projectId}`;
 
   const headers = new Headers();
