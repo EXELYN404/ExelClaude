@@ -24,7 +24,8 @@ export const cloudflareProvider: GatewayProvider = {
     {
       id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
       modelEnv: 'CLOUDFLARE_AGENT_MODEL',
-      supportsTools: true,
+      // Workers AI answers 400 as soon as `tools` is in the body.
+      supportsTools: false,
       firstTokenBudgetMs: 6_000,
     },
     {

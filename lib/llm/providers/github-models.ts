@@ -10,11 +10,11 @@ export const githubModelsProvider: GatewayProvider = {
   apiKeyEnv: ['GITHUB_TOKEN'],
   baseURL: 'https://models.github.ai/inference',
   models: [
-    { id: 'openai/gpt-4o-mini', modelEnv: 'GITHUB_MODELS_MODEL', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
-    { id: 'openai/gpt-4o', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
-    { id: 'meta/Llama-3.3-70B-Instruct', supportsTools: true, pools: ['A', 'B1', 'B2'] },
-    { id: 'deepseek/DeepSeek-R1', supportsTools: true, pools: ['B1', 'B2'] },
-    { id: 'qwen/qwen2.5-coder-32b-instruct', supportsTools: true, pools: ['B2'] },
+    { id: 'openai/gpt-4o-mini', modelEnv: 'GITHUB_MODELS_MODEL', supportsTools: false, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
+    { id: 'openai/gpt-4o', supportsTools: false, supportsVision: true, pools: ['A', 'B1', 'B2', 'C'] },
+    { id: 'meta/Llama-3.3-70B-Instruct', supportsTools: false, pools: ['A', 'B1', 'B2'] },
+    { id: 'deepseek/DeepSeek-R1', supportsTools: false, pools: ['B1', 'B2'] },
+    { id: 'qwen/qwen2.5-coder-32b-instruct', supportsTools: false, pools: ['B2'] },
   ],
   quotaHeaders: [],
 };

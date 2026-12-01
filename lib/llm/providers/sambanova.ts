@@ -9,7 +9,8 @@ export const sambanovaProvider: GatewayProvider = {
     {
       id: 'GLM-5.3',
       modelEnv: 'SAMBANOVA_MODEL',
-      supportsTools: true,
+      // Answers 402 "a payment method is required" before it calls a tool.
+      supportsTools: false,
       firstTokenBudgetMs: 8_000,
     },
   ],

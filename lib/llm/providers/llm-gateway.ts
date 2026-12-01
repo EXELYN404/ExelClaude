@@ -19,7 +19,8 @@ export const llmGatewayProvider: GatewayProvider = {
     {
       id: 'auto',
       modelEnv: 'LLM_GATEWAY_MODEL',
-      supportsTools: true,
+      // Empty credit balance: 402 on the first call, tools or not.
+      supportsTools: false,
       supportsVision: true,
       firstTokenBudgetMs: 2_000,
     },

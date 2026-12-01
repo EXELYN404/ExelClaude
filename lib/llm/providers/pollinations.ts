@@ -14,15 +14,15 @@ export const POLLINATIONS_BASE_URL = 'https://gen.pollinations.ai/v1';
 export const POLLINATIONS_IMAGE_URL = 'https://gen.pollinations.ai/image';
 
 /** Free text ids only. Adding a paid id here breaks the zero-spend guarantee. */
-export const POLLINATIONS_FREE_TEXT_MODELS = ['openai-fast', 'mistral', 'qwen', 'qwen-coder'] as const;
+export const POLLINATIONS_FREE_TEXT_MODELS = ['openai-fast', 'mistral', 'qwen-coder'] as const;
 
 const FREE_SET: ReadonlySet<string> = new Set(POLLINATIONS_FREE_TEXT_MODELS);
 
 const POLLINATIONS_MODELS: ProviderModelSpec[] = [
     // Fast chat (pool A), planning (B1) and vision-friendly turns (C).
-    { id: 'openai-fast', modelEnv: 'POLLINATIONS_TEXT_MODEL', supportsTools: true, supportsVision: true, pools: ['A', 'B1', 'C'] },
+    // Reasoning model: with tools attached it spends the whole output budget thinking.
+    { id: 'openai-fast', modelEnv: 'POLLINATIONS_TEXT_MODEL', supportsTools: false, supportsVision: true, pools: ['A', 'C'] },
     { id: 'mistral', supportsTools: true, pools: ['A'] },
-    { id: 'qwen', supportsTools: true, pools: ['A', 'B1'] },
     // Coding (pool B2). Image work uses the Flux endpoint, never a text model.
     { id: 'qwen-coder', supportsTools: true, pools: ['B2'] },
 ];

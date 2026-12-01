@@ -137,6 +137,24 @@ const STREAM_PUBLISH_INTERVAL_MS = Number(process.env.STREAM_PUBLISH_MS ?? 120);
 /** Internal marker only: never shown to the user, the chain rotates instead. */
 const NO_ANSWER_MESSAGE = 'Model returned no usable answer';
 
+/**
+ * Free tiers fail per gateway, not per model: a dead key answers the same 402
+ * for every id it lists. Without this cap one gateway with eleven models ate
+ * the whole attempt budget and the healthy fallbacks were never reached.
+ */
+const MODELS_PER_LAYER = Math.max(1, Number(process.env.AGENT_MODELS_PER_LAYER ?? 2));
+
+function capPerLayer<T extends { layerKey?: string }>(list: T[], perLayer: number): T[] {
+  const seen = new Map<string, number>();
+  return list.filter((entry) => {
+    if (!entry.layerKey) return true;
+    const used = seen.get(entry.layerKey) ?? 0;
+    if (used >= perLayer) return false;
+    seen.set(entry.layerKey, used + 1);
+    return true;
+  });
+}
+
 /** Free OpenRouter accounts get ~50 requests per day; an agent turn uses several. */
 const QUOTA_EXHAUSTED_MESSAGE =
   'Kuota gratis OpenRouter harian sudah habis (sekitar 50 request/hari, dan satu tugas agent memakai beberapa request). ' +
@@ -617,7 +635,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     // layer, no denylist and an 8s budget each, so one bad step could burn a
     // minute before it gave up.
     const candidates: Candidate[] = wantsExelyn
-      ? gatewayChain
+      ? capPerLayer(gatewayChain, isChatMode ? Number.POSITIVE_INFINITY : MODELS_PER_LAYER)
       : await resolveModelCandidates(requested);
     if (candidates.length === 0) {
       throw new Error('No OpenRouter models are available right now. Please try again shortly.');
