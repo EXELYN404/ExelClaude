@@ -458,7 +458,9 @@ interface PreviewProbe {
 // Every field has to come from the VM itself: a serverless invocation has no
 // memory of what an earlier one started, and the client polls this repeatedly.
 const PROBE_SCRIPT = [
-  '[ -d node_modules/.bin ] && echo deps=1 || echo deps=0',
+  // `.bin/next` only exists once the install finished; node_modules/.bin exists
+  // while npm is still populating it.
+  '[ -x node_modules/.bin/next ] && echo deps=1 || echo deps=0',
   'ps -ef | grep -q "[n]ext dev" && echo dev=1 || echo dev=0',
   `if [ -f ${INSTALL_EXIT} ]; then c=$(cat ${INSTALL_EXIT}); if [ "$c" = "0" ]; then echo install=ok; else echo install=failed; fi`,
   `elif [ -f ${INSTALL_STARTED} ]; then echo install=running`,
@@ -515,7 +517,9 @@ async function startDevServer(sandbox: Sandbox): Promise<void> {
       cmd: 'bash',
       args: [
         '-lc',
-        `pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; nohup npm run dev > ${DEV_LOG} 2>&1 &`,
+        // setsid + </dev/null: the process must leave this invocation's session,
+        // or the runtime takes the dev server down with it when the request ends.
+        `pkill -f "[n]ext dev" >/dev/null 2>&1; pkill -f "[n]pm run dev" >/dev/null 2>&1; setsid nohup npm run dev > ${DEV_LOG} 2>&1 < /dev/null &`,
       ],
       detached: true,
     })
@@ -528,7 +532,10 @@ async function startDependencyInstall(sandbox: Sandbox): Promise<void> {
   const inner = `npm install --no-audit --no-fund > ${INSTALL_LOG} 2>&1; echo $? > ${INSTALL_EXIT}`;
   await sandbox.runCommand({
     cmd: 'bash',
-    args: ['-lc', `rm -f ${INSTALL_EXIT}; touch ${INSTALL_STARTED}; nohup bash -lc '${inner}' >/dev/null 2>&1 &`],
+    args: [
+      '-lc',
+      `rm -f ${INSTALL_EXIT}; touch ${INSTALL_STARTED}; setsid nohup bash -lc '${inner}' > /dev/null 2>&1 < /dev/null &`,
+    ],
     detached: true,
   });
 }
